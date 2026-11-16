@@ -586,6 +586,16 @@ impl View {
             }
         }
 
+        if let Some(notebook) = &doc.notebook {
+            let placements =
+                notebook.placements(doc.text().slice(..), config.notebook.max_output_lines);
+            if !placements.is_empty() {
+                text_annotations.add_line_annotation(Box::new(
+                    crate::notebook::output::OutputAnnotations::new(placements),
+                ));
+            }
+        }
+
         let width = self.inner_width(doc);
         let enable_cursor_line = self
             .diagnostics_handler

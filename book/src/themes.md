@@ -364,6 +364,7 @@ These scopes are used for theming the editor interface:
 | `ui.menu.selected`                | Selected autocomplete item                                                                     |
 | `ui.menu.scroll`                  | `fg` sets thumb color, `bg` sets track color of scrollbar                                      |
 | `ui.notebook.cell`                | Rule drawn after `# %%` cell markers (falls back to `ui.virtual.indent-guide`)                 |
+| `ui.notebook.output`              | Bar to the left of cell outputs (falls back to `ui.virtual.inlay-hint`)                        |
 | `ui.scrollbar`                    | `fg` sets thumb color, `bg` sets track color of the editor's scrollbar, which is left blank without one (falls back to `ui.menu.scroll`) |
 | `ui.selection`                    | For selections in the editing area                                                             |
 | `ui.selection.primary`            |                                                                                                |

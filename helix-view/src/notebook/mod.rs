@@ -14,7 +14,12 @@
 //! metadata, outputs, notebook metadata) is kept in a [`Notebook`] next to the document and put
 //! back when saving. Cells are tracked through edits by an anchor on their `# %%` line.
 
+use std::cell::RefCell;
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
+
+pub mod output;
+pub use output::Placement;
 
 use helix_core::{ChangeSet, Rope, RopeSlice};
 use serde_json::{Map, Value};
@@ -266,6 +271,9 @@ pub struct Notebook {
     /// Cells whose marker was deleted, kept so that undoing the deletion brings back their
     /// outputs. Never saved.
     orphans: Vec<Cell>,
+    /// Where outputs are shown, computed for a maximum number of lines per output. Cleared
+    /// whenever the text or the cells change.
+    placements: RefCell<Option<(usize, Arc<Vec<Placement>>)>>,
 }
 
 impl Notebook {
@@ -357,6 +365,7 @@ impl Notebook {
             json,
             cells,
             orphans: Vec::new(),
+            placements: RefCell::default(),
         };
         Ok((text, notebook))
     }
@@ -368,6 +377,7 @@ impl Notebook {
             json: Map::new(),
             cells: Vec::new(),
             orphans: Vec::new(),
+            placements: RefCell::default(),
         };
         notebook.sync(text);
         notebook
@@ -387,7 +397,54 @@ impl Notebook {
     }
 
     pub fn cells_mut(&mut self) -> &mut [Cell] {
+        self.placements.take();
         &mut self.cells
+    }
+
+    /// Where the outputs of each cell with outputs are shown in `text`, with at most
+    /// `max_lines` lines per output.
+    pub fn placements(&self, text: RopeSlice, max_lines: usize) -> Arc<Vec<Placement>> {
+        if let Some((cached_max_lines, placements)) = &*self.placements.borrow() {
+            if *cached_max_lines == max_lines {
+                return placements.clone();
+            }
+        }
+        let ranges = cell_ranges(text);
+        let last = ranges.len().saturating_sub(1);
+        let placements: Vec<Placement> = self
+            .cells
+            .iter()
+            .zip(&ranges)
+            .enumerate()
+            .filter(|(_, (cell, _))| cell.kind == CellKind::Code && !cell.outputs.is_empty())
+            .filter_map(|(i, (cell, range))| {
+                let blocks = output::blocks(&cell.outputs, max_lines);
+                if blocks.is_empty() {
+                    return None;
+                }
+                // Below the last non-blank line, so the blank line separating cells stays
+                // between the outputs and the next cell.
+                let line = range
+                    .body
+                    .clone()
+                    .rev()
+                    .find(|&line| text.line(line).chars().any(|c| !c.is_whitespace()))
+                    .or(range.marker_line)?;
+                let line_slice = text.line(line);
+                let ending = helix_core::line_ending::get_line_ending(&line_slice)
+                    .map_or(0, |ending| ending.len_chars());
+                let source = cell_source(text, range, i == last);
+                Some(Placement {
+                    line,
+                    anchor: text.line_to_char(line) + line_slice.len_chars() - ending,
+                    stale: cell.is_stale(&source),
+                    blocks,
+                })
+            })
+            .collect();
+        let placements = Arc::new(placements);
+        *self.placements.borrow_mut() = Some((max_lines, placements.clone()));
+        placements
     }
 
     /// Moves the cell anchors through `changes`, then matches the cells to the `# %%` markers in
@@ -410,6 +467,7 @@ impl Notebook {
     /// line belongs to it, markers without one get a new cell and cells without a marker become
     /// orphans.
     pub fn sync(&mut self, text: RopeSlice) {
+        self.placements.take();
         let mut available: Vec<Cell> = self.cells.drain(..).chain(self.orphans.drain(..)).collect();
         let anchor_line = |anchor: usize| text.char_to_line(anchor.min(text.len_chars()));
 

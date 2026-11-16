@@ -253,3 +253,93 @@ async fn script_cell_markers_are_drawn() -> anyhow::Result<()> {
     )
     .await
 }
+
+/// The screen rows from the line containing `start` up to (excluding) the next `# %%` line.
+fn rows_after(screen: &[String], start: &str) -> Vec<String> {
+    let first = screen
+        .iter()
+        .position(|line| line.contains(start))
+        .unwrap_or_else(|| panic!("{start:?} not on screen: {screen:#?}"));
+    screen[first..]
+        .iter()
+        .skip(1)
+        .take_while(|line| !line.contains("# %%"))
+        .map(|line| {
+            line.trim_start_matches(|c: char| c.is_ascii_digit() || c == ' ')
+                .to_string()
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn outputs_are_drawn_below_their_cells() -> anyhow::Result<()> {
+    let file = notebook_file(SAMPLE)?;
+    let mut app = app(&file)?;
+    test_key_sequence(
+        &mut app,
+        Some("<esc>"),
+        Some(&|app| {
+            let screen = screen_lines(app);
+            assert_eq!(
+                vec!["│ array([0, 1, 2])", ""],
+                rows_after(&screen, "x = np.arange(3)")[1..],
+                "{screen:#?}"
+            );
+            assert_eq!(
+                vec!["print('there')", "│ hi", "│ there", ""],
+                rows_after(&screen, "print('hi')")
+            );
+            assert_eq!(
+                vec![
+                    "│ ---------------------------------------------------------------------------",
+                    "│ ZeroDivisionError: division by zero",
+                    ""
+                ],
+                rows_after(&screen, "1/0")
+            );
+            assert_eq!(
+                vec!["│ <Figure size 2x3 with 1 Axes>", ""],
+                rows_after(&screen, "plot()")
+            );
+        }),
+        false,
+    )
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn edited_cells_have_dim_outputs() -> anyhow::Result<()> {
+    use helix_view::graphics::Modifier;
+
+    let file = notebook_file(SAMPLE)?;
+    let mut app = app(&file)?;
+    let is_dim = |app: &Application, text: &str| {
+        let screen = screen_lines(app);
+        let y = screen.iter().position(|line| line.ends_with(text)).unwrap();
+        let x = screen[y].find(text).unwrap();
+        let x = screen[y][..x].chars().count() as u16;
+        app.screen()[(x, y as u16)].modifier.contains(Modifier::DIM)
+    };
+    test_key_sequences(
+        &mut app,
+        vec![
+            (
+                Some("<esc>"),
+                Some(&|app| {
+                    assert!(!is_dim(app, "│ hi"));
+                    assert!(!is_dim(app, "array([0, 1, 2])"));
+                }),
+            ),
+            (
+                Some("/print\\('there<ret>A # changed<esc>"),
+                Some(&|app| {
+                    assert!(is_dim(app, "│ hi"));
+                    assert!(!is_dim(app, "array([0, 1, 2])"));
+                }),
+            ),
+            (Some("u"), Some(&|app| assert!(!is_dim(app, "│ hi")))),
+        ],
+        false,
+    )
+    .await
+}

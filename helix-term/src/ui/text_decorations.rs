@@ -7,7 +7,7 @@ use helix_view::editor::CursorCache;
 use crate::ui::document::{LinePos, TextRenderer};
 
 pub use diagnostics::InlineDiagnostics;
-pub use notebook::CellMarkers;
+pub use notebook::{CellMarkers, CellOutputs};
 
 mod diagnostics;
 mod notebook;

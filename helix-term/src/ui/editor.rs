@@ -215,6 +215,10 @@ impl EditorView {
                 config.end_of_line_diagnostics,
             ));
         }
+        // After diagnostics, which belong to the line rather than the whole cell.
+        if let Some(outputs) = text_decorations::CellOutputs::new(doc, theme) {
+            decorations.add_decoration(outputs);
+        }
         // Don't flag the whitespace the user is typing as trailing.
         let trailing_whitespace_exempt_line = (is_focused && editor.mode() == Mode::Insert)
             .then(|| doc.text().char_to_line(primary_cursor));
