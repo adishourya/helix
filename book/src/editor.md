@@ -12,6 +12,7 @@
 - [`[editor.auto-save]` Section](#editorauto-save-section)
 - [`[editor.auto-reload]` Section](#editorauto-reload-section)
 - [`[editor.smooth-scroll]` Section](#editorsmooth-scroll-section)
+- [`[editor.notebook]` Section](#editornotebook-section)
 - [`[editor.search]` Section](#editorsearch-section)
 - [`[editor.whitespace]` Section](#editorwhitespace-section)
 - [`[editor.indent-guides]` Section](#editorindent-guides-section)
@@ -357,6 +358,24 @@ fps = 120
 enable = true
 duration = 150
 ```
+
+### `[editor.notebook]` Section
+
+Jupyter notebooks (`.ipynb`) are edited as scripts in the "percent" format, where every cell starts with a `# %%` line and markdown and raw cells are commented out:
+
+```python
+# %% [markdown]
+# # Title
+
+# %%
+import numpy as np
+```
+
+Saving writes the notebook back as JSON, formatted like Jupyter does, keeping cell ids, metadata and outputs. Cells are added by typing a new `# %%` line and removed by deleting theirs.
+
+| Key | Description | Default |
+|--|--|---------|
+| `enable` | Open `.ipynb` files as cells rather than as JSON | `true` |
 
 ### `[editor.search]` Section
 

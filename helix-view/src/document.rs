@@ -43,6 +43,7 @@ use helix_core::{
     ChangeSet, Diagnostic, LineEnding, Range, Rope, RopeBuilder, Selection, Syntax, Transaction,
 };
 
+use crate::notebook::{Notebook, NotebookKind};
 use crate::{
     editor::Config,
     events::{DocumentDidChange, SelectionDidChange},
@@ -203,6 +204,9 @@ pub struct Document {
     external_change_warned: Option<SystemTime>,
     // Detects commits/checkouts that make the diff base and head name stale.
     vcs_state: Option<VcsStateWatcher>,
+    /// For notebooks (`.ipynb`) and scripts with `# %%` cells: the cells' outputs and, for
+    /// notebooks, everything else the text doesn't contain.
+    pub notebook: Option<Notebook>,
 
     last_saved_revision: usize,
     version: i32, // should be usize?
@@ -469,6 +473,21 @@ fn apply_bom(encoding: &'static encoding::Encoding, buf: &mut [u8; BUF_SIZE]) ->
 /// Decodes a stream of bytes into UTF-8, returning a `Rope` and the
 /// encoding it was decoded as with BOM information. The optional `encoding`
 /// parameter can be used to override encoding auto-detection.
+fn is_notebook_path(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "ipynb")
+}
+
+/// The notebook for a new `.ipynb` file.
+const EMPTY_NOTEBOOK: &str = r#"{
+ "cells": [],
+ "metadata": {
+  "kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
+  "language_info": {"name": "python"}
+ },
+ "nbformat": 4,
+ "nbformat_minor": 5
+}"#;
+
 pub fn from_reader<R: std::io::Read + ?Sized>(
     reader: &mut R,
     encoding: Option<&'static Encoding>,
@@ -763,6 +782,7 @@ impl Document {
             last_saved_time: SystemTime::now(),
             external_change_warned: None,
             vcs_state: None,
+            notebook: None,
             last_saved_revision: 0,
             modified_since_accessed: false,
             language_servers: HashMap::new(),
@@ -817,8 +837,28 @@ impl Document {
         };
         encoding = encoding.or(editor_config.encoding);
 
+        let mut notebook = None;
         // Open the file if it exists, otherwise assume it is a new file (and thus empty).
-        let (rope, encoding, has_bom) = if path.exists() {
+        let (rope, encoding, has_bom) = if is_notebook_path(path) && config.load().notebook.enable {
+            let parsed = if path.exists() {
+                std::fs::read_to_string(path)
+                    .map_err(anyhow::Error::from)
+                    .and_then(|json| Notebook::parse(&json))
+            } else {
+                Notebook::parse(EMPTY_NOTEBOOK)
+            };
+            match parsed {
+                Ok((text, parsed)) => {
+                    notebook = Some(parsed);
+                    (Rope::from(text), encoding::UTF_8, false)
+                }
+                Err(err) => {
+                    log::warn!("opening {} as plain JSON: {err}", path.display());
+                    let mut file = std::fs::File::open(path)?;
+                    from_reader(&mut file, encoding)?
+                }
+            }
+        } else if path.exists() {
             let mut file = std::fs::File::open(path)?;
             from_reader(&mut file, encoding)?
         } else {
@@ -836,6 +876,13 @@ impl Document {
         doc.set_path(Some(path));
         if detect_language {
             doc.detect_language(&loader);
+        }
+        if let Some(notebook) = notebook {
+            let language = notebook.language().unwrap_or("python");
+            if detect_language && doc.set_language_by_language_id(language, &loader).is_err() {
+                let _ = doc.set_language_by_language_id("python", &loader);
+            }
+            doc.notebook = Some(notebook);
         }
 
         doc.editor_config = editor_config;
@@ -1040,6 +1087,14 @@ impl Document {
         let encoding_with_bom_info = (self.encoding, self.has_bom);
         let last_saved_time = self.last_saved_time;
 
+        // A notebook is saved as JSON, unless it's written to another kind of file.
+        let contents = match &self.notebook {
+            Some(notebook) if notebook.kind == NotebookKind::Ipynb && is_notebook_path(&path) => {
+                Rope::from(notebook.serialize(&text))
+            }
+            _ => text.clone(),
+        };
+
         // We encode the file according to the `Document`'s encoding.
         let future = async move {
             use tokio::fs;
@@ -1125,7 +1180,7 @@ impl Document {
 
             let write_result: anyhow::Result<_> = async {
                 let mut dst = tokio::fs::File::create(&write_path).await?;
-                to_writer(&mut dst, encoding_with_bom_info, &text).await?;
+                to_writer(&mut dst, encoding_with_bom_info, &contents).await?;
                 // Ignore ENOTSUP/EOPNOTSUPP (Operation not supported) errors from sync_all()
                 // This is known to occur on SMB filesystems on macOS where fsync is not supported
                 match dst.sync_all().await {
@@ -1327,14 +1382,29 @@ impl Document {
         // Once we have a valid path we check if its readonly status has changed
         self.detect_readonly();
 
-        let mut file = std::fs::File::open(&path)?;
-        let (rope, ..) = from_reader(&mut file, Some(encoding))?;
+        let mut notebook = None;
+        let rope = if self
+            .notebook
+            .as_ref()
+            .is_some_and(|notebook| notebook.kind == NotebookKind::Ipynb)
+        {
+            let (text, parsed) = Notebook::parse(&std::fs::read_to_string(&path)?)?;
+            notebook = Some(parsed);
+            Rope::from(text)
+        } else {
+            let mut file = std::fs::File::open(&path)?;
+            from_reader(&mut file, Some(encoding))?.0
+        };
 
         // Calculate the difference between the buffer and source text, and apply it.
         // This is not considered a modification of the contents of the file regardless
         // of the encoding.
         let transaction = helix_core::diff::compare_ropes(self.text(), &rope);
         self.apply(&transaction, view.id);
+        if notebook.is_some() {
+            // The cells and outputs on disk replace the ones in memory.
+            self.notebook = notebook;
+        }
         self.append_changes_to_history(view);
         self.reset_modified();
         self.pickup_last_saved_time();
@@ -1553,6 +1623,10 @@ impl Document {
         // start computing the diff in parallel
         if let Some(diff_handle) = &self.diff_handle {
             diff_handle.update_document(self.text.clone(), false);
+        }
+
+        if let Some(notebook) = &mut self.notebook {
+            notebook.apply(changes, self.text.slice(..));
         }
 
         // map diagnostics over changes too

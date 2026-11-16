@@ -346,6 +346,8 @@ pub struct Config {
     pub breadcrumbs: bool,
     /// Show a scrollbar on the right of each view. Defaults to false.
     pub scrollbar: bool,
+    /// Jupyter notebooks and `# %%` cells.
+    pub notebook: NotebookConfig,
     /// Animate the view when it jumps by more than a line.
     pub smooth_scroll: SmoothScroll,
     /// Maximum number of frames per second for animations and asynchronous redraws.
@@ -1077,6 +1079,42 @@ impl Default for AutoReload {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
+pub struct NotebookConfig {
+    /// Open `.ipynb` files as `# %%` cells rather than JSON. Defaults to true.
+    pub enable: bool,
+    /// Maximum number of lines shown for each output. Defaults to 20.
+    pub max_output_lines: usize,
+    /// Whether to show image outputs. Defaults to auto (in terminals known to support them).
+    pub images: NotebookImages,
+    /// Maximum height of image outputs in lines. Defaults to 20.
+    pub max_image_rows: u16,
+    /// The Python to run the kernel with: `auto` looks for a `.venv` next to the file or above
+    /// it, then `$VIRTUAL_ENV`, then uses `python3`.
+    pub python: String,
+}
+
+impl Default for NotebookConfig {
+    fn default() -> Self {
+        Self {
+            enable: true,
+            max_output_lines: 20,
+            images: NotebookImages::Auto,
+            max_image_rows: 20,
+            python: "auto".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum NotebookImages {
+    Auto,
+    Always,
+    Never,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct SmoothScroll {
     /// Animate view jumps of more than one line. Defaults to false.
     pub enable: bool,
@@ -1278,6 +1316,7 @@ impl Default for Config {
             auto_reload: AutoReload::default(),
             breadcrumbs: false,
             scrollbar: false,
+            notebook: NotebookConfig::default(),
             smooth_scroll: SmoothScroll::default(),
             fps: 60,
             idle_timeout: Duration::from_millis(250),

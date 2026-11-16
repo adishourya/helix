@@ -3833,6 +3833,12 @@ fn continued_line_comment_token<'a>(
     line_num: usize,
     byte_pos: usize,
 ) -> Option<&'a str> {
+    // A code cell starts after a `# %%` line, so its first line isn't a comment.
+    if helix_view::notebook::parse_marker(text.line(line_num))
+        == Some(helix_view::notebook::CellKind::Code)
+    {
+        return None;
+    }
     if let Some(syntax) = doc.syntax() {
         let mut token = None;
         for layer in syntax.layers_for_byte_range(byte_pos as u32, byte_pos as u32) {

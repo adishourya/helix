@@ -15,6 +15,7 @@ pub mod handlers;
 pub mod info;
 pub mod input;
 pub mod keyboard;
+pub mod notebook;
 pub mod register;
 pub mod scroll_animation;
 pub mod theme;
