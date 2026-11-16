@@ -75,7 +75,7 @@ fn output_image(output: &Value, layout: ImageLayout) -> Option<Image> {
 }
 
 /// nbformat stores multiline strings either as a string or as a list of lines.
-fn multiline(value: &Value) -> String {
+pub(super) fn multiline(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
         Value::Array(lines) => lines.iter().filter_map(Value::as_str).collect(),

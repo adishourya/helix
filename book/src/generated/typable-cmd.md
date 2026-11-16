@@ -54,6 +54,12 @@
 | `:encoding` | Set encoding. Based on `https://encoding.spec.whatwg.org`. |
 | `:character-info`, `:char` | Get info about the character under the primary cursor. |
 | `:reload`, `:rl` | Discard changes and reload from the source file. |
+| `:run-cell` | Run the notebook cell under the cursor in the document's kernel, starting it if needed. |
+| `:run-all-cells` | Run all notebook cells in the document's kernel, starting it if needed. |
+| `:kernel-interrupt` | Interrupt the running notebook cell. |
+| `:kernel-restart` | Restart the document's notebook kernel. |
+| `:kernel-shutdown` | Shut down the document's notebook kernel. |
+| `:clear-outputs` | Clear the outputs of all notebook cells. |
 | `:reload-all`, `:rla` | Discard changes and reload all documents from the source files. |
 | `:update`, `:u` | Write changes only if the file has been modified. |
 | `:lsp-workspace-command` | Open workspace command picker |

@@ -18,8 +18,15 @@ use std::cell::RefCell;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
+pub mod kernel;
 pub mod output;
 pub use output::{LayoutOptions, Placement};
+
+/// A key identifying a cell while Helix runs, e.g. to send a kernel's outputs to it.
+fn next_cell_key() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
 
 use helix_core::{ChangeSet, Rope, RopeSlice};
 use serde_json::{Map, Value};
@@ -186,6 +193,8 @@ pub enum CellStatus {
 pub struct Cell {
     pub kind: CellKind,
     pub status: CellStatus,
+    /// Identifies the cell while Helix runs (cell ids are optional in older notebooks).
+    pub key: u64,
     pub id: Option<String>,
     /// Everything else in the cell's JSON (metadata, attachments, ...).
     extra: Map<String, Value>,
@@ -205,6 +214,7 @@ impl Cell {
         Self {
             kind,
             status: CellStatus::Idle,
+            key: next_cell_key(),
             id: Some(new_cell_id()),
             extra: Map::new(),
             outputs: Vec::new(),
@@ -239,6 +249,32 @@ impl Cell {
         self.outputs.clear();
         self.execution_count = None;
         self.outputs_source = Some(hash_source(source));
+    }
+
+    /// Adds an output from the kernel, appending to the previous output if both are text of
+    /// the same stream, like Jupyter does.
+    pub fn push_output(&mut self, output: Value) {
+        let stream_name = |output: &Value| {
+            (output.get("output_type")? == "stream")
+                .then(|| output.get("name")?.as_str().map(str::to_string))
+                .flatten()
+        };
+        if let (Some(last), Some(name)) = (self.outputs.last_mut(), stream_name(&output)) {
+            if stream_name(last).as_deref() == Some(name.as_str()) {
+                let text =
+                    output::multiline(&last["text"]) + output::multiline(&output["text"]).as_str();
+                last["text"] = text.into();
+                return;
+            }
+        }
+        self.outputs.push(output);
+    }
+
+    /// Removes the outputs and the execution count.
+    pub fn clear_outputs(&mut self) {
+        self.outputs.clear();
+        self.execution_count = None;
+        self.outputs_source = None;
     }
 }
 
@@ -350,6 +386,7 @@ impl Notebook {
             cells.push(Cell {
                 kind,
                 status: CellStatus::Idle,
+                key: next_cell_key(),
                 id,
                 extra: cell,
                 outputs_source: (!outputs.is_empty() || execution_count.is_some())
@@ -537,7 +574,13 @@ impl Notebook {
                         "execution_count".into(),
                         cell.execution_count.map_or(Value::Null, Value::from),
                     );
-                    json.insert("outputs".into(), cell.outputs.clone().into());
+                    let outputs: Vec<Value> = cell
+                        .outputs
+                        .iter()
+                        .cloned()
+                        .map(split_output_lines)
+                        .collect();
+                    json.insert("outputs".into(), outputs.into());
                 }
                 Value::Object(json)
             })
@@ -554,6 +597,32 @@ impl Notebook {
         out.push('\n');
         out
     }
+}
+
+/// Stores the multiline strings of an output as lists of lines, like nbformat does when
+/// writing: stream text and text-like data (images stay strings).
+fn split_output_lines(mut output: Value) -> Value {
+    let split = |value: &mut Value| {
+        if let Value::String(text) = value {
+            *value = source_lines(text);
+        }
+    };
+    if output.get("output_type").and_then(Value::as_str) == Some("stream") {
+        if let Some(text) = output.get_mut("text") {
+            split(text);
+        }
+    }
+    if let Some(Value::Object(data)) = output.get_mut("data") {
+        for (mime, value) in data.iter_mut() {
+            if mime.starts_with("text/")
+                || mime == "application/javascript"
+                || mime == "image/svg+xml"
+            {
+                split(value);
+            }
+        }
+    }
+    output
 }
 
 /// nbformat stores sources as a list of lines that keep their line endings.

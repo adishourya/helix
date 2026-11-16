@@ -10,6 +10,7 @@ use crate::{
     handlers::Handlers,
     info::Info,
     input::KeyEvent,
+    notebook::kernel::{Kernel, KernelEvent},
     register::Registers,
     scroll_animation::ScrollAnimations,
     theme::{self, Theme},
@@ -1449,6 +1450,12 @@ pub struct Editor {
     pub terminal_true_color: bool,
     /// Started on the first auto-reload check if `auto-reload.watch` is enabled.
     file_watcher: Option<FileWatcher>,
+    /// Kernels running the cells of notebooks, started when a cell is first run.
+    pub kernels: HashMap<DocumentId, Kernel>,
+    kernel_events: (
+        UnboundedSender<DocumentKernelEvent>,
+        UnboundedReceiver<DocumentKernelEvent>,
+    ),
     last_motion: Option<Motion>,
     pub last_completion: Option<CompleteAction>,
     pub last_cwd: Option<PathBuf>,
@@ -1488,7 +1495,12 @@ pub enum EditorEvent {
     IdleTimer,
     Redraw,
     AutoReloadTimer,
+    /// A message from a document's notebook kernel.
+    Kernel(DocumentId, crate::notebook::kernel::KernelEvent),
 }
+
+/// A message from the kernel of a document.
+type DocumentKernelEvent = (DocumentId, KernelEvent);
 
 #[derive(Debug, Clone)]
 pub enum ConfigEvent {
@@ -1597,6 +1609,8 @@ impl Editor {
             images: Default::default(),
             terminal_true_color: false,
             file_watcher: None,
+            kernels: HashMap::new(),
+            kernel_events: unbounded_channel(),
             last_motion: None,
             last_completion: None,
             last_cwd: None,
@@ -1684,6 +1698,128 @@ impl Editor {
 
     /// Schedules the next check for externally modified files, or disables the check if
     /// `auto-reload.interval` is 0.
+    /// The kernel running the cells of `doc_id`, started if needed.
+    pub fn kernel(&mut self, doc_id: DocumentId) -> anyhow::Result<&mut Kernel> {
+        if !self.kernels.contains_key(&doc_id) {
+            let doc = self
+                .documents
+                .get(&doc_id)
+                .ok_or_else(|| anyhow!("no such document"))?;
+            // Like Jupyter, run the kernel in the notebook's directory.
+            let dir = doc
+                .path()
+                .and_then(|path| path.parent())
+                .map(Path::to_path_buf)
+                .unwrap_or_else(helix_stdx::env::current_working_dir);
+            let python =
+                crate::notebook::kernel::python_command(&self.config().notebook.python, &dir);
+            let kernel = Kernel::start(&python, &dir, doc_id, self.kernel_events.0.clone())?;
+            self.set_status(format!("starting kernel with {}", python.join(" ")));
+            self.kernels.insert(doc_id, kernel);
+        }
+        Ok(self.kernels.get_mut(&doc_id).expect("just inserted"))
+    }
+
+    /// Applies a message from the kernel of `doc_id` to its cells.
+    pub fn handle_kernel_event(&mut self, doc_id: DocumentId, event: KernelEvent) {
+        use crate::notebook::CellStatus;
+
+        match event {
+            KernelEvent::Fatal { message } => {
+                self.kernels.remove(&doc_id);
+                self.stop_cells(doc_id);
+                self.set_error(message);
+                return;
+            }
+            KernelEvent::Exited => {
+                self.kernels.remove(&doc_id);
+                self.stop_cells(doc_id);
+                return;
+            }
+            _ => {}
+        }
+
+        let Some(kernel) = self.kernels.get_mut(&doc_id) else {
+            return;
+        };
+        let Some(doc) = self.documents.get_mut(&doc_id) else {
+            return;
+        };
+        let Some(notebook) = doc.notebook.as_mut() else {
+            return;
+        };
+        let cell_index = |notebook: &crate::notebook::Notebook, key: Option<u64>| {
+            let key = key?;
+            notebook.cells().iter().position(|cell| cell.key == key)
+        };
+
+        let mut status = None;
+        match event {
+            KernelEvent::Ready => {
+                if !kernel.ready {
+                    kernel.ready = true;
+                    status = Some("kernel ready");
+                }
+            }
+            KernelEvent::Started { id } => {
+                if let Some(i) = cell_index(notebook, kernel.runs.get(&id).copied()) {
+                    notebook.cells_mut()[i].status = CellStatus::Running;
+                }
+            }
+            KernelEvent::Output { id, output } => {
+                if let Some(i) = cell_index(notebook, kernel.runs.get(&id).copied()) {
+                    let cell = &mut notebook.cells_mut()[i];
+                    if kernel.clear_on_output.remove(&id) {
+                        cell.outputs.clear();
+                    }
+                    cell.push_output(output);
+                    doc.outputs_modified = true;
+                }
+            }
+            KernelEvent::ClearOutput { id, wait } => {
+                if wait {
+                    kernel.clear_on_output.insert(id);
+                } else if let Some(i) = cell_index(notebook, kernel.runs.get(&id).copied()) {
+                    notebook.cells_mut()[i].outputs.clear();
+                    doc.outputs_modified = true;
+                }
+            }
+            KernelEvent::Done {
+                id,
+                status: result,
+                execution_count,
+            } => {
+                kernel.clear_on_output.remove(&id);
+                if let Some(i) = cell_index(notebook, kernel.runs.remove(&id)) {
+                    let cell = &mut notebook.cells_mut()[i];
+                    cell.status = CellStatus::Idle;
+                    if result != "aborted" {
+                        cell.execution_count = execution_count;
+                        doc.outputs_modified = true;
+                    }
+                }
+            }
+            KernelEvent::Fatal { .. } | KernelEvent::Exited => unreachable!("handled above"),
+        }
+        if let Some(status) = status {
+            self.set_status(status);
+        }
+    }
+
+    /// Marks the queued and running cells of `doc_id` as idle, e.g. when its kernel stopped.
+    pub fn stop_cells(&mut self, doc_id: DocumentId) {
+        let Some(notebook) = self
+            .documents
+            .get_mut(&doc_id)
+            .and_then(|doc| doc.notebook.as_mut())
+        else {
+            return;
+        };
+        for cell in notebook.cells_mut() {
+            cell.status = crate::notebook::CellStatus::Idle;
+        }
+    }
+
     /// Schedules a redraw after one frame interval, used to drive animations.
     pub fn request_frame(&mut self) {
         let deadline = Instant::now() + self.config().frame_interval();
@@ -2365,6 +2501,8 @@ impl Editor {
 
         // This will also disallow any follow-up writes
         self.saves.remove(&doc_id);
+        // Closing the kernel's input shuts it down.
+        self.kernels.remove(&doc_id);
 
         enum Action {
             Close(ViewId),
@@ -2703,6 +2841,9 @@ impl Editor {
                 }
                 _ = &mut self.idle_timer  => {
                     return EditorEvent::IdleTimer
+                }
+                Some((doc, event)) = self.kernel_events.1.recv() => {
+                    return EditorEvent::Kernel(doc, event)
                 }
                 Some(()) = recv_file_event(&mut self.file_watcher) => {
                     // Let bursts of writes settle before checking.

@@ -377,12 +377,37 @@ Outputs are shown below their cell, dimmed once the cell was changed since they 
 
 `# %%` (or `#%%`) lines are drawn as a rule ending in the cell's execution count, in notebooks as well as in scripts of languages with `#` comments. The `goto_next_cell` and `goto_prev_cell` commands move between cells; they have no default keys.
 
+Cells run in an IPython kernel that is started for each document when a cell is first run, in the document's directory. The Python running it needs `ipykernel` (e.g. `uv add --dev ipykernel`), which brings `jupyter_client`, used to talk to the kernel. Outputs appear while cells run; `[*]` marks queued and running cells. An error stops the cells queued after it. Scripts with `# %%` cells can be run too, but their outputs aren't saved. The kernel is shut down when its document is closed.
+
+| Command | Typable command | Description |
+|--|--|--|
+| `notebook_run_cell` | `:run-cell` | Run the cell under the cursor |
+| `notebook_run_cell_and_next` | | Run the cell and move to the next one, adding one at the end if needed |
+| `notebook_run_all` | `:run-all-cells` | Run all cells |
+| `notebook_run_above` | | Run the cells above the current one |
+| `notebook_interrupt` | `:kernel-interrupt` | Interrupt the running cell |
+| `notebook_restart` | `:kernel-restart` | Restart the kernel |
+| | `:kernel-shutdown` | Shut down the kernel |
+| `notebook_clear_outputs` | `:clear-outputs` | Clear all outputs |
+
+None of these have default keys. For example:
+
+```toml
+[keys.normal.space.n]
+r = "notebook_run_cell"
+n = "notebook_run_cell_and_next"
+a = "notebook_run_all"
+i = "notebook_interrupt"
+k = "notebook_restart"
+```
+
 | Key | Description | Default |
 |--|--|---------|
 | `enable` | Open `.ipynb` files as cells rather than as JSON | `true` |
 | `max-output-lines` | Maximum number of lines shown for each output; tracebacks keep their last lines | `20` |
 | `images` | Show PNG outputs (e.g. plots) as images: `auto` (in kitty and Ghostty, outside tmux), `always` or `never`. Otherwise their text is shown | `"auto"` |
 | `max-image-rows` | Maximum height of images in lines; images are also shrunk to fit the view's width | `20` |
+| `python` | The Python to run kernels with. `auto` uses the closest `.venv` in the notebook's directory or above, then `$VIRTUAL_ENV`, then `python3`. Other values are a command, split at whitespace | `"auto"` |
 
 ### `[editor.search]` Section
 

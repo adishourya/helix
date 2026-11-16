@@ -207,6 +207,8 @@ pub struct Document {
     /// For notebooks (`.ipynb`) and scripts with `# %%` cells: the cells' outputs and, for
     /// notebooks, everything else the text doesn't contain.
     pub notebook: Option<Notebook>,
+    /// Whether a notebook's outputs changed since it was saved (e.g. by running cells).
+    pub outputs_modified: bool,
 
     last_saved_revision: usize,
     version: i32, // should be usize?
@@ -783,6 +785,7 @@ impl Document {
             external_change_warned: None,
             vcs_state: None,
             notebook: None,
+            outputs_modified: false,
             last_saved_revision: 0,
             modified_since_accessed: false,
             language_servers: HashMap::new(),
@@ -1938,7 +1941,13 @@ impl Document {
             self.last_saved_revision,
             current_revision
         );
-        current_revision != self.last_saved_revision || !self.changes.is_empty()
+        current_revision != self.last_saved_revision
+            || !self.changes.is_empty()
+            || (self.outputs_modified
+                && self
+                    .notebook
+                    .as_ref()
+                    .is_some_and(|notebook| notebook.kind == NotebookKind::Ipynb))
     }
 
     /// Save modifications to history, and so [`Self::is_modified`] will return false.
@@ -1947,6 +1956,7 @@ impl Document {
         let current_revision = history.current_revision();
         self.history.set(history);
         self.last_saved_revision = current_revision;
+        self.outputs_modified = false;
     }
 
     /// Set the document's latest saved revision to the given one.
@@ -1960,6 +1970,7 @@ impl Document {
         self.last_saved_revision = rev;
         self.last_saved_time = save_time;
         self.external_change_warned = None;
+        self.outputs_modified = false;
     }
 
     /// Get the document's latest saved revision.

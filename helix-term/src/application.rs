@@ -703,6 +703,10 @@ impl Application {
             EditorEvent::Redraw => {
                 self.render().await;
             }
+            EditorEvent::Kernel(doc_id, event) => {
+                self.editor.handle_kernel_event(doc_id, event);
+                helix_event::request_redraw();
+            }
             EditorEvent::AutoReloadTimer => {
                 if crate::handlers::auto_reload::reload_externally_modified(&mut self.editor) {
                     self.render().await;

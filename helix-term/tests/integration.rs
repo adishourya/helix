@@ -22,6 +22,8 @@ mod test {
     mod commands;
     mod movement;
     mod notebook;
+    #[cfg(unix)]
+    mod notebook_kernel;
     mod scrollbar;
     mod smooth_scroll;
     mod splits;

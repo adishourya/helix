@@ -158,6 +158,13 @@
 | `preview_hunk` | Preview change under cursor against diff base | normal: `` <space>H ``, select: `` <space>H `` |
 | `goto_next_cell` | Goto next notebook cell |  |
 | `goto_prev_cell` | Goto previous notebook cell |  |
+| `notebook_run_cell` | Run the notebook cell under the cursor |  |
+| `notebook_run_cell_and_next` | Run the notebook cell under the cursor and move to the next one |  |
+| `notebook_run_all` | Run all notebook cells |  |
+| `notebook_run_above` | Run the notebook cells above the current one |  |
+| `notebook_interrupt` | Interrupt the notebook kernel |  |
+| `notebook_restart` | Restart the notebook kernel |  |
+| `notebook_clear_outputs` | Clear all notebook cell outputs |  |
 | `goto_line_start` | Goto line start | normal: `` gh ``, `` <home> ``, select: `` gh ``, insert: `` <home> `` |
 | `goto_line_end` | Goto line end | normal: `` gl ``, `` <end> ``, select: `` gl `` |
 | `goto_column` | Goto column | normal: `` g\| `` |

@@ -1608,6 +1608,98 @@ fn reload(cx: &mut compositor::Context, _args: Args, event: PromptEvent) -> anyh
     Ok(())
 }
 
+fn run_cell(cx: &mut compositor::Context, _args: Args, event: PromptEvent) -> anyhow::Result<()> {
+    if event != PromptEvent::Validate {
+        return Ok(());
+    }
+    super::notebook::run_cells(cx.editor, super::notebook::CellsToRun::Current)
+}
+
+fn run_all_cells(
+    cx: &mut compositor::Context,
+    _args: Args,
+    event: PromptEvent,
+) -> anyhow::Result<()> {
+    if event != PromptEvent::Validate {
+        return Ok(());
+    }
+    super::notebook::run_cells(cx.editor, super::notebook::CellsToRun::All)
+}
+
+fn kernel_interrupt(
+    cx: &mut compositor::Context,
+    _args: Args,
+    event: PromptEvent,
+) -> anyhow::Result<()> {
+    if event != PromptEvent::Validate {
+        return Ok(());
+    }
+    let doc_id = doc!(cx.editor).id();
+    cx.editor
+        .kernels
+        .get(&doc_id)
+        .ok_or_else(|| anyhow!("no kernel is running"))?
+        .interrupt();
+    Ok(())
+}
+
+fn kernel_restart(
+    cx: &mut compositor::Context,
+    _args: Args,
+    event: PromptEvent,
+) -> anyhow::Result<()> {
+    if event != PromptEvent::Validate {
+        return Ok(());
+    }
+    let doc_id = doc!(cx.editor).id();
+    cx.editor
+        .kernels
+        .get_mut(&doc_id)
+        .ok_or_else(|| anyhow!("no kernel is running"))?
+        .restart();
+    cx.editor.stop_cells(doc_id);
+    cx.editor.set_status("restarting kernel");
+    Ok(())
+}
+
+fn kernel_shutdown(
+    cx: &mut compositor::Context,
+    _args: Args,
+    event: PromptEvent,
+) -> anyhow::Result<()> {
+    if event != PromptEvent::Validate {
+        return Ok(());
+    }
+    let doc_id = doc!(cx.editor).id();
+    // Closing the kernel's input shuts it down.
+    cx.editor
+        .kernels
+        .remove(&doc_id)
+        .ok_or_else(|| anyhow!("no kernel is running"))?;
+    cx.editor.stop_cells(doc_id);
+    Ok(())
+}
+
+fn clear_outputs(
+    cx: &mut compositor::Context,
+    _args: Args,
+    event: PromptEvent,
+) -> anyhow::Result<()> {
+    if event != PromptEvent::Validate {
+        return Ok(());
+    }
+    let doc = doc_mut!(cx.editor);
+    let notebook = doc
+        .notebook
+        .as_mut()
+        .ok_or_else(|| anyhow!("not a notebook"))?;
+    for cell in notebook.cells_mut() {
+        cell.clear_outputs();
+    }
+    doc.outputs_modified = true;
+    Ok(())
+}
+
 fn reload_all(cx: &mut compositor::Context, _args: Args, event: PromptEvent) -> anyhow::Result<()> {
     if event != PromptEvent::Validate {
         return Ok(());
@@ -3600,6 +3692,72 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         aliases: &["rl"],
         doc: "Discard changes and reload from the source file.",
         fun: reload,
+        completer: CommandCompleter::none(),
+        signature: Signature {
+            positionals: (0, Some(0)),
+            ..Signature::DEFAULT
+        },
+    },
+    TypableCommand {
+        name: "run-cell",
+        aliases: &[],
+        doc: "Run the notebook cell under the cursor in the document's kernel, starting it if needed.",
+        fun: run_cell,
+        completer: CommandCompleter::none(),
+        signature: Signature {
+            positionals: (0, Some(0)),
+            ..Signature::DEFAULT
+        },
+    },
+    TypableCommand {
+        name: "run-all-cells",
+        aliases: &[],
+        doc: "Run all notebook cells in the document's kernel, starting it if needed.",
+        fun: run_all_cells,
+        completer: CommandCompleter::none(),
+        signature: Signature {
+            positionals: (0, Some(0)),
+            ..Signature::DEFAULT
+        },
+    },
+    TypableCommand {
+        name: "kernel-interrupt",
+        aliases: &[],
+        doc: "Interrupt the running notebook cell.",
+        fun: kernel_interrupt,
+        completer: CommandCompleter::none(),
+        signature: Signature {
+            positionals: (0, Some(0)),
+            ..Signature::DEFAULT
+        },
+    },
+    TypableCommand {
+        name: "kernel-restart",
+        aliases: &[],
+        doc: "Restart the document's notebook kernel.",
+        fun: kernel_restart,
+        completer: CommandCompleter::none(),
+        signature: Signature {
+            positionals: (0, Some(0)),
+            ..Signature::DEFAULT
+        },
+    },
+    TypableCommand {
+        name: "kernel-shutdown",
+        aliases: &[],
+        doc: "Shut down the document's notebook kernel.",
+        fun: kernel_shutdown,
+        completer: CommandCompleter::none(),
+        signature: Signature {
+            positionals: (0, Some(0)),
+            ..Signature::DEFAULT
+        },
+    },
+    TypableCommand {
+        name: "clear-outputs",
+        aliases: &[],
+        doc: "Clear the outputs of all notebook cells.",
+        fun: clear_outputs,
         completer: CommandCompleter::none(),
         signature: Signature {
             positionals: (0, Some(0)),
