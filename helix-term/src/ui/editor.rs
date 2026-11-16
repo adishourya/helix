@@ -196,6 +196,9 @@ impl EditorView {
                 primary_cursor,
             });
         }
+        if let Some(markers) = text_decorations::CellMarkers::new(doc, theme) {
+            decorations.add_decoration(markers);
+        }
         let config = doc.config.load();
         if config.enable_diagnostics {
             let width = view.inner_width(doc);

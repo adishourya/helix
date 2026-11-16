@@ -474,3 +474,18 @@ pub fn reload_file(file: &mut NamedTempFile) -> anyhow::Result<()> {
     *file.as_file_mut() = f;
     Ok(())
 }
+
+/// The rows of the screen as last drawn, with trailing spaces removed.
+pub fn screen_lines(app: &Application) -> Vec<String> {
+    let screen = app.screen();
+    let area = screen.area;
+    (area.top()..area.bottom())
+        .map(|y| {
+            (area.left()..area.right())
+                .map(|x| screen[(x, y)].symbol.to_string())
+                .collect::<String>()
+                .trim_end()
+                .to_string()
+        })
+        .collect()
+}

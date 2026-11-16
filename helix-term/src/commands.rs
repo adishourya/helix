@@ -1,5 +1,6 @@
 pub(crate) mod dap;
 pub(crate) mod lsp;
+pub(crate) mod notebook;
 pub(crate) mod syntax;
 pub(crate) mod typed;
 
@@ -12,6 +13,7 @@ use helix_stdx::{
 };
 use helix_vcs::{FileChange, Hunk};
 pub use lsp::*;
+pub use notebook::*;
 pub use syntax::*;
 use tui::{
     text::{Span, Spans},
@@ -459,6 +461,8 @@ impl MappableCommand {
         goto_first_change, "Goto first change",
         goto_last_change, "Goto last change",
         preview_hunk, "Preview change under cursor against diff base",
+        goto_next_cell, "Goto next notebook cell",
+        goto_prev_cell, "Goto previous notebook cell",
         goto_line_start, "Goto line start",
         goto_line_end, "Goto line end",
         goto_column, "Goto column",

@@ -373,6 +373,8 @@ import numpy as np
 
 Saving writes the notebook back as JSON, formatted like Jupyter does, keeping cell ids, metadata and outputs. Cells are added by typing a new `# %%` line and removed by deleting theirs.
 
+`# %%` (or `#%%`) lines are drawn as a rule ending in the cell's execution count, in notebooks as well as in scripts of languages with `#` comments. The `goto_next_cell` and `goto_prev_cell` commands move between cells; they have no default keys.
+
 | Key | Description | Default |
 |--|--|---------|
 | `enable` | Open `.ipynb` files as cells rather than as JSON | `true` |

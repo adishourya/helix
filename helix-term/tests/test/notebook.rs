@@ -135,3 +135,121 @@ async fn disabled_opens_json() -> anyhow::Result<()> {
     assert!(doc.notebook.is_none());
     Ok(())
 }
+
+fn cell_keys() -> helix_term::config::Config {
+    use helix_core::hashmap;
+    use helix_term::keymap;
+    use helix_view::document::Mode;
+
+    let mut config = test_config();
+    for mode in [Mode::Normal, Mode::Select] {
+        config.keys.insert(
+            mode,
+            keymap!({"Cells"
+                "C-n" => goto_next_cell,
+                "C-p" => goto_prev_cell,
+            }),
+        );
+    }
+    config
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn goto_cells() -> anyhow::Result<()> {
+    let text = |cursor_line: usize| {
+        let lines = [
+            "import os",
+            "#%%",
+            "a = 1",
+            "",
+            "# %%",
+            "b = 2",
+            "# %% [markdown]",
+            "# hi",
+        ];
+        lines
+            .iter()
+            .enumerate()
+            .map(|(i, line)| {
+                if i == cursor_line {
+                    let (first, rest) =
+                        line.split_at(line.chars().next().map_or(0, char::len_utf8));
+                    if first.is_empty() {
+                        "#[\n|]#".to_string()
+                    } else {
+                        format!("#[{first}|]#{rest}\n")
+                    }
+                } else {
+                    format!("{line}\n")
+                }
+            })
+            .collect::<String>()
+    };
+    let cases = [
+        (0, "<C-n>", 2),
+        (2, "<C-n>", 5),
+        (0, "2<C-n>", 5),
+        (5, "<C-n>", 7),
+        (7, "<C-n>", 7),
+        (5, "<C-p>", 2),
+        (4, "<C-p>", 2),
+        (3, "2<C-p>", 0),
+        (0, "<C-p>", 0),
+    ];
+    for (from, keys, to) in cases {
+        test_with_config(
+            AppBuilder::new().with_config(cell_keys()),
+            (text(from), keys, text(to)),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cell_markers_are_drawn() -> anyhow::Result<()> {
+    let file = notebook_file(SAMPLE)?;
+    let mut app = app(&file)?;
+    test_key_sequence(
+        &mut app,
+        Some("<esc>"),
+        Some(&|app| {
+            let screen = screen_lines(app);
+            let markers: Vec<&String> =
+                screen.iter().filter(|line| line.contains("# %%")).collect();
+            assert_eq!(8, markers.len(), "{screen:#?}");
+            // `# %% [markdown]` has no execution count, the second cell ran first.
+            assert!(
+                markers[0].contains("# %% [markdown] ─") && markers[0].ends_with('─'),
+                "{}",
+                markers[0]
+            );
+            assert!(markers[1].ends_with("─ [1]"), "{}", markers[1]);
+            assert!(markers[1].contains("# %% ───"), "{}", markers[1]);
+            assert!(markers[4].ends_with("─ [3]"), "{}", markers[4]);
+        }),
+        false,
+    )
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn script_cell_markers_are_drawn() -> anyhow::Result<()> {
+    let mut file = tempfile::Builder::new().suffix(".py").tempfile()?;
+    file.write_all(b"import os\n#%%\nx = 1\n# not a marker\n")?;
+    let mut app = AppBuilder::new().with_file(file.path(), None).build()?;
+    test_key_sequence(
+        &mut app,
+        Some("<esc>"),
+        Some(&|app| {
+            let screen = screen_lines(app);
+            assert!(
+                screen.iter().any(|line| line.contains("#%% ───")),
+                "{screen:#?}"
+            );
+            assert!(!screen.iter().any(|line| line.contains("marker ─")));
+        }),
+        false,
+    )
+    .await
+}

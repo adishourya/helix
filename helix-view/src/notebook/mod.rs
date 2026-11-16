@@ -168,9 +168,19 @@ fn hash_source(source: &str) -> u64 {
     hasher.finish()
 }
 
+/// Whether a cell is waiting for or being run by the kernel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CellStatus {
+    #[default]
+    Idle,
+    Queued,
+    Running,
+}
+
 #[derive(Debug, Clone)]
 pub struct Cell {
     pub kind: CellKind,
+    pub status: CellStatus,
     pub id: Option<String>,
     /// Everything else in the cell's JSON (metadata, attachments, ...).
     extra: Map<String, Value>,
@@ -189,12 +199,27 @@ impl Cell {
     fn new(kind: CellKind, anchor: usize) -> Self {
         Self {
             kind,
+            status: CellStatus::Idle,
             id: Some(new_cell_id()),
             extra: Map::new(),
             outputs: Vec::new(),
             execution_count: None,
             anchor,
             outputs_source: None,
+        }
+    }
+
+    /// Char index on the cell's `# %%` line (0 for text before the first marker).
+    pub fn anchor(&self) -> usize {
+        self.anchor
+    }
+
+    /// Shown at the end of the marker line: `[*]` while queued or running, otherwise the
+    /// execution count like Jupyter.
+    pub fn label(&self) -> Option<String> {
+        match self.status {
+            CellStatus::Queued | CellStatus::Running => Some("[*]".to_string()),
+            CellStatus::Idle => self.execution_count.map(|count| format!("[{count}]")),
         }
     }
 
@@ -316,6 +341,7 @@ impl Notebook {
 
             cells.push(Cell {
                 kind,
+                status: CellStatus::Idle,
                 id,
                 extra: cell,
                 outputs_source: (!outputs.is_empty() || execution_count.is_some())

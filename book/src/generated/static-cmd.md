@@ -156,6 +156,8 @@
 | `goto_first_change` | Goto first change | normal: `` [G ``, select: `` [G `` |
 | `goto_last_change` | Goto last change | normal: `` ]G ``, select: `` ]G `` |
 | `preview_hunk` | Preview change under cursor against diff base | normal: `` <space>H ``, select: `` <space>H `` |
+| `goto_next_cell` | Goto next notebook cell |  |
+| `goto_prev_cell` | Goto previous notebook cell |  |
 | `goto_line_start` | Goto line start | normal: `` gh ``, `` <home> ``, select: `` gh ``, insert: `` <home> `` |
 | `goto_line_end` | Goto line end | normal: `` gl ``, `` <end> ``, select: `` gl `` |
 | `goto_column` | Goto column | normal: `` g\| `` |
