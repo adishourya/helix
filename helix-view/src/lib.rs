@@ -12,6 +12,7 @@ pub mod file_watcher;
 pub mod graphics;
 pub mod gutter;
 pub mod handlers;
+pub mod images;
 pub mod info;
 pub mod input;
 pub mod keyboard;

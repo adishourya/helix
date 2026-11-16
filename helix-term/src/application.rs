@@ -283,6 +283,7 @@ impl Application {
             .terminal
             .autoresize()
             .expect("Unable to determine terminal size");
+        helix_view::images::set_cell_size(self.terminal.backend().cell_pixel_size());
 
         // TODO: need to recalculate view tree if necessary
 
@@ -294,6 +295,13 @@ impl Application {
         self.editor.cursor_cache.reset();
 
         let pos = pos.map(|pos| (pos.col as u16, pos.row as u16));
+        // Images have to be uploaded before the placeholders showing them are drawn.
+        let graphics = self.editor.images.get_mut().take_pending();
+        if !graphics.is_empty() {
+            if let Err(err) = self.terminal.backend_mut().write_graphics(&graphics) {
+                log::warn!("failed to upload images to the terminal: {err}");
+            }
+        }
         self.terminal.draw(pos, kind).unwrap();
     }
 
@@ -1348,6 +1356,14 @@ impl Application {
         self.event_loop(input_stream).await;
 
         let close_errs = self.close().await;
+
+        // Free the terminal's memory for images shown in notebooks.
+        if !self.editor.images.get_mut().is_empty() {
+            let _ = self
+                .terminal
+                .backend_mut()
+                .write_graphics(helix_view::images::ImageRegistry::delete_all());
+        }
 
         self.restore_term()?;
 

@@ -19,7 +19,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 pub mod output;
-pub use output::Placement;
+pub use output::{LayoutOptions, Placement};
 
 use helix_core::{ChangeSet, Rope, RopeSlice};
 use serde_json::{Map, Value};
@@ -271,9 +271,9 @@ pub struct Notebook {
     /// Cells whose marker was deleted, kept so that undoing the deletion brings back their
     /// outputs. Never saved.
     orphans: Vec<Cell>,
-    /// Where outputs are shown, computed for a maximum number of lines per output. Cleared
-    /// whenever the text or the cells change.
-    placements: RefCell<Option<(usize, Arc<Vec<Placement>>)>>,
+    /// Where outputs are shown, computed with some options. Cleared whenever the text or the
+    /// cells change.
+    placements: RefCell<Option<(LayoutOptions, Arc<Vec<Placement>>)>>,
 }
 
 impl Notebook {
@@ -401,11 +401,10 @@ impl Notebook {
         &mut self.cells
     }
 
-    /// Where the outputs of each cell with outputs are shown in `text`, with at most
-    /// `max_lines` lines per output.
-    pub fn placements(&self, text: RopeSlice, max_lines: usize) -> Arc<Vec<Placement>> {
-        if let Some((cached_max_lines, placements)) = &*self.placements.borrow() {
-            if *cached_max_lines == max_lines {
+    /// Where the outputs of each cell with outputs are shown in `text`.
+    pub fn placements(&self, text: RopeSlice, options: LayoutOptions) -> Arc<Vec<Placement>> {
+        if let Some((cached_options, placements)) = &*self.placements.borrow() {
+            if *cached_options == options {
                 return placements.clone();
             }
         }
@@ -418,7 +417,7 @@ impl Notebook {
             .enumerate()
             .filter(|(_, (cell, _))| cell.kind == CellKind::Code && !cell.outputs.is_empty())
             .filter_map(|(i, (cell, range))| {
-                let blocks = output::blocks(&cell.outputs, max_lines);
+                let blocks = output::blocks(&cell.outputs, options);
                 if blocks.is_empty() {
                     return None;
                 }
@@ -443,7 +442,7 @@ impl Notebook {
             })
             .collect();
         let placements = Arc::new(placements);
-        *self.placements.borrow_mut() = Some((max_lines, placements.clone()));
+        *self.placements.borrow_mut() = Some((options, placements.clone()));
         placements
     }
 

@@ -12,11 +12,66 @@ pub enum OutputKind {
     Error,
 }
 
-/// One output, as the lines to draw.
+/// One output, as the lines to draw or an image.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Block {
     pub kind: OutputKind,
     pub lines: Vec<String>,
+    pub image: Option<Image>,
+}
+
+impl Block {
+    fn text(kind: OutputKind, lines: Vec<String>) -> Self {
+        Self {
+            kind,
+            lines,
+            image: None,
+        }
+    }
+
+    pub fn height(&self) -> usize {
+        match &self.image {
+            Some(image) => image.rows as usize,
+            None => self.lines.len(),
+        }
+    }
+}
+
+/// A PNG to show in `cols` × `rows` cells.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Image {
+    pub png_base64: std::sync::Arc<str>,
+    pub cols: u16,
+    pub rows: u16,
+}
+
+/// How images are laid out: the terminal's cell size in pixels and the maximum size in cells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ImageLayout {
+    pub cell_size: (u16, u16),
+    pub max_cols: u16,
+    pub max_rows: u16,
+}
+
+/// What [`blocks`] depend on besides the outputs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LayoutOptions {
+    pub max_lines: usize,
+    /// `None` shows images as their text fallback.
+    pub images: Option<ImageLayout>,
+}
+
+/// The PNG of a result or display output, shown as an image if possible.
+fn output_image(output: &Value, layout: ImageLayout) -> Option<Image> {
+    let png = multiline(output.get("data")?.get("image/png")?);
+    let size = crate::images::png_size(&png)?;
+    let (cols, rows) =
+        crate::images::fit(size, layout.cell_size, (layout.max_cols, layout.max_rows));
+    Some(Image {
+        png_base64: png.into(),
+        cols,
+        rows,
+    })
 }
 
 /// nbformat stores multiline strings either as a string or as a list of lines.
@@ -123,18 +178,32 @@ fn output_text(output: &Value) -> Option<(OutputKind, Vec<String>)> {
     }
 }
 
-/// The blocks to draw for `outputs`, each at most `max_lines` high. Tracebacks keep their last
-/// lines, where the exception is; other outputs keep their first lines.
-pub fn blocks(outputs: &[Value], max_lines: usize) -> Vec<Block> {
-    let max_lines = max_lines.max(2);
+/// The blocks to draw for `outputs`. Text is at most `max_lines` high: tracebacks keep their
+/// last lines, where the exception is; other outputs keep their first lines.
+pub fn blocks(outputs: &[Value], options: LayoutOptions) -> Vec<Block> {
+    let max_lines = options.max_lines.max(2);
     outputs
         .iter()
-        .filter_map(output_text)
-        .filter(|(_, lines)| !lines.is_empty())
-        .map(|(kind, mut lines)| {
+        .filter_map(|output| {
+            if let Some(image) = options
+                .images
+                .and_then(|layout| output_image(output, layout))
+            {
+                return Some(Block {
+                    kind: OutputKind::Text,
+                    lines: Vec::new(),
+                    image: Some(image),
+                });
+            }
+            let (kind, lines) = output_text(output)?;
+            Some(Block::text(kind, lines))
+        })
+        .filter(|block| block.image.is_some() || !block.lines.is_empty())
+        .map(|mut block| {
+            let Block { kind, lines, .. } = &mut block;
             if lines.len() > max_lines {
                 let hidden = lines.len() - (max_lines - 1);
-                if kind == OutputKind::Error {
+                if *kind == OutputKind::Error {
                     lines.drain(..hidden);
                     lines.insert(0, format!("… {hidden} more lines"));
                 } else {
@@ -142,7 +211,7 @@ pub fn blocks(outputs: &[Value], max_lines: usize) -> Vec<Block> {
                     lines.push(format!("… {hidden} more lines"));
                 }
             }
-            Block { kind, lines }
+            block
         })
         .collect()
 }
@@ -161,7 +230,7 @@ pub struct Placement {
 
 impl Placement {
     pub fn height(&self) -> usize {
-        self.blocks.iter().map(|block| block.lines.len()).sum()
+        self.blocks.iter().map(Block::height).sum()
     }
 }
 
@@ -225,6 +294,46 @@ mod test {
     use super::*;
     use serde_json::json;
 
+    fn text_only(max_lines: usize) -> LayoutOptions {
+        LayoutOptions {
+            max_lines,
+            images: None,
+        }
+    }
+
+    #[test]
+    fn images() {
+        // 2×3 px, as in the sample notebook.
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAYAAAC56t6BAAAAEUlEQVR4nGP8z8Dwn4EBCwAAKAQB/VIqZQAAAABJRU5ErkJggg==";
+        let output = json!({
+            "output_type": "display_data",
+            "data": {"image/png": png, "text/plain": "<Figure>"},
+        });
+        let layout = ImageLayout {
+            cell_size: (1, 1),
+            max_cols: 80,
+            max_rows: 20,
+        };
+        let options = LayoutOptions {
+            max_lines: 20,
+            images: Some(layout),
+        };
+        let blocks = blocks(std::slice::from_ref(&output), options);
+        let image = blocks[0].image.as_ref().unwrap();
+        assert_eq!((2, 3), (image.cols, image.rows));
+        assert_eq!(3, blocks[0].height());
+        assert_eq!(png, &*image.png_base64);
+
+        // Without images (or with a broken PNG) the text is shown.
+        let blocks = super::blocks(&[output], text_only(20));
+        assert_eq!(vec!["<Figure>".to_string()], blocks[0].lines);
+        let broken = json!({
+            "output_type": "display_data",
+            "data": {"image/png": "bm90IGEgcG5n", "text/plain": "<Figure>"},
+        });
+        assert_eq!(None, super::blocks(&[broken], options)[0].image);
+    }
+
     #[test]
     fn cleans_text() {
         assert_eq!(
@@ -247,29 +356,17 @@ mod test {
             json!({"output_type": "error", "ename": "E", "evalue": "v", "traceback": ["\x1b[31mline1\x1b[0m\nline2", "E: v"]}),
             json!({"output_type": "stream", "name": "stdout", "text": ""}),
         ];
-        let blocks = blocks(&outputs, 20);
+        let blocks = blocks(&outputs, text_only(20));
         assert_eq!(
             vec![
-                Block {
-                    kind: OutputKind::Text,
-                    lines: vec!["hi".into(), "there".into()]
-                },
-                Block {
-                    kind: OutputKind::Stderr,
-                    lines: vec!["warn".into()]
-                },
-                Block {
-                    kind: OutputKind::Text,
-                    lines: vec!["array([0, 1, 2])".into()]
-                },
-                Block {
-                    kind: OutputKind::Text,
-                    lines: vec!["[text/html]".into()]
-                },
-                Block {
-                    kind: OutputKind::Error,
-                    lines: vec!["line1".into(), "line2".into(), "E: v".into()]
-                },
+                Block::text(OutputKind::Text, vec!["hi".into(), "there".into()]),
+                Block::text(OutputKind::Stderr, vec!["warn".into()]),
+                Block::text(OutputKind::Text, vec!["array([0, 1, 2])".into()]),
+                Block::text(OutputKind::Text, vec!["[text/html]".into()]),
+                Block::text(
+                    OutputKind::Error,
+                    vec!["line1".into(), "line2".into(), "E: v".into()]
+                ),
             ],
             blocks
         );
@@ -279,12 +376,12 @@ mod test {
     fn long_outputs_are_cut() {
         let text: String = (1..=10).map(|i| format!("{i}\n")).collect();
         let stream = json!({"output_type": "stream", "name": "stdout", "text": text});
-        let lines = &blocks(&[stream], 4)[0].lines;
+        let lines = &blocks(&[stream], text_only(4))[0].lines;
         assert_eq!(&vec!["1", "2", "3", "… 7 more lines"], lines);
 
         let traceback: Vec<String> = (1..=10).map(|i| i.to_string()).collect();
         let error = json!({"output_type": "error", "traceback": traceback});
-        let lines = &blocks(&[error], 4)[0].lines;
+        let lines = &blocks(&[error], text_only(4))[0].lines;
         assert_eq!(&vec!["… 7 more lines", "8", "9", "10"], lines);
     }
 }

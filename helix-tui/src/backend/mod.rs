@@ -55,4 +55,12 @@ pub trait Backend {
     fn supports_true_color(&self) -> bool;
     fn get_theme_mode(&self) -> Option<helix_view::theme::Mode>;
     fn set_background_color(&mut self, color: Option<Color>) -> io::Result<()>;
+    /// Writes escape sequences for terminal graphics (kitty graphics protocol) as they are.
+    fn write_graphics(&mut self, _data: &[u8]) -> io::Result<()> {
+        Ok(())
+    }
+    /// The size of a cell in pixels, if the terminal reports its size in pixels.
+    fn cell_pixel_size(&self) -> Option<(u16, u16)> {
+        None
+    }
 }

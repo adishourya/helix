@@ -531,6 +531,26 @@ impl View {
         Some(pos)
     }
 
+    /// How notebook outputs are laid out in this view.
+    pub fn notebook_layout(
+        &self,
+        doc: &Document,
+        config: &crate::editor::NotebookConfig,
+    ) -> crate::notebook::LayoutOptions {
+        let images = crate::images::enabled(config.images).then(|| {
+            crate::notebook::output::ImageLayout {
+                cell_size: crate::images::cell_size(),
+                // Outputs are drawn after a 2 column bar.
+                max_cols: self.inner_width(doc).saturating_sub(2).max(1),
+                max_rows: config.max_image_rows.max(1),
+            }
+        });
+        crate::notebook::LayoutOptions {
+            max_lines: config.max_output_lines,
+            images,
+        }
+    }
+
     /// Get the text annotations to display in the current view for the given document and theme.
     pub fn text_annotations<'a>(
         &self,
@@ -587,8 +607,10 @@ impl View {
         }
 
         if let Some(notebook) = &doc.notebook {
-            let placements =
-                notebook.placements(doc.text().slice(..), config.notebook.max_output_lines);
+            let placements = notebook.placements(
+                doc.text().slice(..),
+                self.notebook_layout(doc, &config.notebook),
+            );
             if !placements.is_empty() {
                 text_annotations.add_line_annotation(Box::new(
                     crate::notebook::output::OutputAnnotations::new(placements),

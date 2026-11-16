@@ -216,7 +216,8 @@ impl EditorView {
             ));
         }
         // After diagnostics, which belong to the line rather than the whole cell.
-        if let Some(outputs) = text_decorations::CellOutputs::new(doc, theme) {
+        if let Some(outputs) = text_decorations::CellOutputs::new(doc, view, theme, &editor.images)
+        {
             decorations.add_decoration(outputs);
         }
         // Don't flag the whitespace the user is typing as trailing.

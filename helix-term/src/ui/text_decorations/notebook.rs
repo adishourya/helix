@@ -3,10 +3,12 @@ use std::sync::Arc;
 
 use helix_core::{Position, RopeSlice};
 use helix_view::graphics::Modifier;
+use helix_view::images::{self, ImageRegistry};
 use helix_view::notebook::output::OutputKind;
 use helix_view::notebook::{parse_marker, Placement};
 use helix_view::theme::Style;
-use helix_view::{Document, Theme};
+use helix_view::{Document, Theme, View};
+use parking_lot::Mutex;
 
 use crate::ui::document::{LinePos, TextRenderer};
 use crate::ui::text_decorations::Decoration;
@@ -89,19 +91,25 @@ impl Decoration for CellMarkers<'_> {
 
 /// Draws cell outputs into the rows reserved below their cells by
 /// [`helix_view::notebook::output::OutputAnnotations`].
-pub struct CellOutputs {
+pub struct CellOutputs<'a> {
     placements: Arc<Vec<Placement>>,
+    images: &'a Mutex<ImageRegistry>,
     bar_style: Style,
     text_style: Style,
     stderr_style: Style,
     error_style: Style,
 }
 
-impl CellOutputs {
-    pub fn new(doc: &Document, theme: &Theme) -> Option<Self> {
+impl<'a> CellOutputs<'a> {
+    pub fn new(
+        doc: &Document,
+        view: &View,
+        theme: &Theme,
+        images: &'a Mutex<ImageRegistry>,
+    ) -> Option<Self> {
         let notebook = doc.notebook.as_ref()?;
-        let max_lines = doc.config.load().notebook.max_output_lines;
-        let placements = notebook.placements(doc.text().slice(..), max_lines);
+        let layout = view.notebook_layout(doc, &doc.config.load().notebook);
+        let placements = notebook.placements(doc.text().slice(..), layout);
         if placements.is_empty() {
             return None;
         }
@@ -110,6 +118,7 @@ impl CellOutputs {
             .unwrap_or_else(|| theme.get("ui.virtual.inlay-hint"));
         Some(Self {
             placements,
+            images,
             bar_style,
             text_style: theme.get("ui.text"),
             stderr_style: theme.get("warning"),
@@ -118,7 +127,7 @@ impl CellOutputs {
     }
 }
 
-impl Decoration for CellOutputs {
+impl Decoration for CellOutputs<'_> {
     fn render_virt_lines(
         &mut self,
         renderer: &mut TextRenderer,
@@ -147,6 +156,23 @@ impl Decoration for CellOutputs {
                 OutputKind::Stderr => self.stderr_style,
                 OutputKind::Error => self.error_style,
             });
+            if let Some(image) = &block.image {
+                let id = self
+                    .images
+                    .lock()
+                    .id(&image.png_base64, image.cols, image.rows);
+                let style = Style::default().fg(images::id_color(id));
+                for image_row in 0..image.rows {
+                    let x = renderer.viewport.x;
+                    renderer.set_string(x, row, "│ ", dim(self.bar_style));
+                    let cells: String = (0..image.cols)
+                        .map(|col| images::placeholder(image_row, col))
+                        .collect();
+                    renderer.set_string(x + 2, row, &cells, style);
+                    row += 1;
+                }
+                continue;
+            }
             for line in &block.lines {
                 let x = renderer.viewport.x;
                 renderer.set_string(x, row, "│ ", dim(self.bar_style));

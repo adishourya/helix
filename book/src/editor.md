@@ -373,7 +373,7 @@ import numpy as np
 
 Saving writes the notebook back as JSON, formatted like Jupyter does, keeping cell ids, metadata and outputs. Cells are added by typing a new `# %%` line and removed by deleting theirs.
 
-Outputs are shown below their cell, dimmed once the cell was changed since they were produced.
+Outputs are shown below their cell, dimmed once the cell was changed since they were produced. Images are drawn with the kitty graphics protocol's Unicode placeholders, which kitty and Ghostty support, so they scroll like text.
 
 `# %%` (or `#%%`) lines are drawn as a rule ending in the cell's execution count, in notebooks as well as in scripts of languages with `#` comments. The `goto_next_cell` and `goto_prev_cell` commands move between cells; they have no default keys.
 
@@ -381,6 +381,8 @@ Outputs are shown below their cell, dimmed once the cell was changed since they 
 |--|--|---------|
 | `enable` | Open `.ipynb` files as cells rather than as JSON | `true` |
 | `max-output-lines` | Maximum number of lines shown for each output; tracebacks keep their last lines | `20` |
+| `images` | Show PNG outputs (e.g. plots) as images: `auto` (in kitty and Ghostty, outside tmux), `always` or `never`. Otherwise their text is shown | `"auto"` |
+| `max-image-rows` | Maximum height of images in lines; images are also shrunk to fit the view's width | `20` |
 
 ### `[editor.search]` Section
 

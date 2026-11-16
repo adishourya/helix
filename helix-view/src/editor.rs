@@ -1443,6 +1443,8 @@ pub struct Editor {
     redraw_timer: Pin<Box<Sleep>>,
     auto_reload_timer: Pin<Box<Sleep>>,
     pub scroll_animations: ScrollAnimations,
+    /// Images uploaded to the terminal, for notebook outputs.
+    pub images: parking_lot::Mutex<crate::images::ImageRegistry>,
     /// Whether the terminal reported support for true color, detected on startup.
     pub terminal_true_color: bool,
     /// Started on the first auto-reload check if `auto-reload.watch` is enabled.
@@ -1592,6 +1594,7 @@ impl Editor {
                 interval => Duration::from_millis(interval),
             })),
             scroll_animations: ScrollAnimations::default(),
+            images: Default::default(),
             terminal_true_color: false,
             file_watcher: None,
             last_motion: None,

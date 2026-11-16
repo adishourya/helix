@@ -608,6 +608,20 @@ impl Backend for TerminaBackend {
         self.terminal.flush()
     }
 
+    fn write_graphics(&mut self, data: &[u8]) -> io::Result<()> {
+        self.terminal.write_all(data)
+    }
+
+    fn cell_pixel_size(&self) -> Option<(u16, u16)> {
+        let WindowSize {
+            rows,
+            cols,
+            pixel_width,
+            pixel_height,
+        } = self.terminal.get_dimensions().ok()?;
+        Some((pixel_width? / cols.max(1), pixel_height? / rows.max(1)))
+    }
+
     fn supports_true_color(&self) -> bool {
         self.capabilities.true_color
     }

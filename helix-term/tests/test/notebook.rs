@@ -343,3 +343,107 @@ async fn edited_cells_have_dim_outputs() -> anyhow::Result<()> {
     )
     .await
 }
+
+/// A 64×48 pixel PNG, base64 encoded.
+const PLOT: &str = include_str!("notebook-plot.png.b64");
+
+#[tokio::test(flavor = "multi_thread")]
+async fn images_are_drawn_with_placeholders() -> anyhow::Result<()> {
+    use helix_view::editor::NotebookImages;
+    use helix_view::images;
+
+    let notebook = serde_json::json!({
+        "cells": [{
+            "cell_type": "code", "id": "plot", "metadata": {}, "execution_count": 1,
+            "source": ["plot()"],
+            "outputs": [{
+                "output_type": "display_data", "metadata": {},
+                "data": {"image/png": PLOT, "text/plain": ["<Figure>"]},
+            }],
+        }],
+        "metadata": {}, "nbformat": 4, "nbformat_minor": 5,
+    });
+    let file = notebook_file(&notebook.to_string())?;
+    let mut config = test_config();
+    config.editor.notebook.images = NotebookImages::Always;
+    let mut app = AppBuilder::new()
+        .with_config(config)
+        .with_file(file.path(), None)
+        .build()?;
+
+    test_key_sequence(
+        &mut app,
+        Some("<esc>"),
+        Some(&|app| {
+            let screen = screen_lines(app);
+            let y = screen
+                .iter()
+                .position(|line| line.contains("plot()"))
+                .unwrap()
+                + 1;
+            // 64×48 px in the default 10×20 px cells.
+            let (cols, rows) = (7, 3);
+            for row in 0..rows {
+                let line = &screen[y + row];
+                let start = line.find("│ ").unwrap_or_else(|| panic!("{screen:#?}"));
+                let x = line[..start].chars().count() as u16 + 2;
+                let first = &app.screen()[(x, (y + row) as u16)];
+                for col in 0..cols {
+                    let cell = &app.screen()[(x + col as u16, (y + row) as u16)];
+                    assert_eq!(
+                        images::placeholder(row as u16, col as u16),
+                        cell.symbol.to_string()
+                    );
+                    assert_eq!(first.fg, cell.fg);
+                }
+                assert_ne!(
+                    images::placeholder(row as u16, cols as u16),
+                    app.screen()[(x + cols as u16, (y + row) as u16)]
+                        .symbol
+                        .to_string()
+                );
+            }
+            assert!(!screen.iter().any(|line| line.contains("<Figure>")));
+            // The image was uploaded once (and drained when drawing).
+            assert!(!app.editor.images.lock().is_empty());
+        }),
+        false,
+    )
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn images_fall_back_to_text() -> anyhow::Result<()> {
+    use helix_view::editor::NotebookImages;
+
+    let notebook = serde_json::json!({
+        "cells": [{
+            "cell_type": "code", "id": "plot", "metadata": {}, "execution_count": 1,
+            "source": ["plot()"],
+            "outputs": [{
+                "output_type": "display_data", "metadata": {},
+                "data": {"image/png": PLOT, "text/plain": ["<Figure>"]},
+            }],
+        }],
+        "metadata": {}, "nbformat": 4, "nbformat_minor": 5,
+    });
+    let file = notebook_file(&notebook.to_string())?;
+    let mut config = test_config();
+    config.editor.notebook.images = NotebookImages::Never;
+    let mut app = AppBuilder::new()
+        .with_config(config)
+        .with_file(file.path(), None)
+        .build()?;
+    test_key_sequence(
+        &mut app,
+        Some("<esc>"),
+        Some(&|app| {
+            assert!(screen_lines(app)
+                .iter()
+                .any(|line| line.ends_with("│ <Figure>")));
+            assert!(app.editor.images.lock().is_empty());
+        }),
+        false,
+    )
+    .await
+}
