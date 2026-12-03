@@ -1089,6 +1089,9 @@ pub struct NotebookConfig {
     pub images: NotebookImages,
     /// Maximum height of image outputs in lines. Defaults to 20.
     pub max_image_rows: u16,
+    /// Render `text/latex` outputs as images with `typst` when images are shown. Defaults to
+    /// true.
+    pub latex: bool,
     /// The Python to run the kernel with: `auto` looks for a `.venv` next to the file or above
     /// it, then `$VIRTUAL_ENV`, then uses `python3`.
     pub python: String,
@@ -1101,6 +1104,7 @@ impl Default for NotebookConfig {
             max_output_lines: 20,
             images: NotebookImages::Auto,
             max_image_rows: 20,
+            latex: true,
             python: "auto".to_string(),
         }
     }

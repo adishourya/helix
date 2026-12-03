@@ -2,6 +2,8 @@
 
 use serde_json::Value;
 
+use super::latex::LatexStyle;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutputKind {
     /// stdout and results.
@@ -59,16 +61,25 @@ pub struct LayoutOptions {
     pub max_lines: usize,
     /// `None` shows images as their text fallback.
     pub images: Option<ImageLayout>,
+    /// How `text/latex` outputs are rendered as images, `None` to show their text fallback.
+    pub latex: Option<super::latex::LatexStyle>,
+    /// [`super::latex::generation`], so layouts are redone when formulas are rendered.
+    pub latex_generation: u64,
 }
 
-/// The PNG of a result or display output, shown as an image if possible.
-fn output_image(output: &Value, layout: ImageLayout) -> Option<Image> {
-    let png = multiline(output.get("data")?.get("image/png")?);
+/// The PNG of a result or display output, or of its rendered LaTeX, shown as an image if
+/// possible.
+fn output_image(output: &Value, layout: ImageLayout, latex: Option<LatexStyle>) -> Option<Image> {
+    let data = output.get("data")?;
+    let png: std::sync::Arc<str> = match data.get("image/png") {
+        Some(png) => multiline(png).into(),
+        None => super::latex::lookup(&multiline(data.get("text/latex")?), latex?)?,
+    };
     let size = crate::images::png_size(&png)?;
     let (cols, rows) =
         crate::images::fit(size, layout.cell_size, (layout.max_cols, layout.max_rows));
     Some(Image {
-        png_base64: png.into(),
+        png_base64: png,
         cols,
         rows,
     })
@@ -187,7 +198,7 @@ pub fn blocks(outputs: &[Value], options: LayoutOptions) -> Vec<Block> {
         .filter_map(|output| {
             if let Some(image) = options
                 .images
-                .and_then(|layout| output_image(output, layout))
+                .and_then(|layout| output_image(output, layout, options.latex))
             {
                 return Some(Block {
                     kind: OutputKind::Text,
@@ -298,6 +309,8 @@ mod test {
         LayoutOptions {
             max_lines,
             images: None,
+            latex: None,
+            latex_generation: 0,
         }
     }
 
@@ -317,6 +330,8 @@ mod test {
         let options = LayoutOptions {
             max_lines: 20,
             images: Some(layout),
+            latex: None,
+            latex_generation: 0,
         };
         let blocks = blocks(std::slice::from_ref(&output), options);
         let image = blocks[0].image.as_ref().unwrap();
@@ -332,6 +347,42 @@ mod test {
             "data": {"image/png": "bm90IGEgcG5n", "text/plain": "<Figure>"},
         });
         assert_eq!(None, super::blocks(&[broken], options)[0].image);
+    }
+
+    #[test]
+    fn latex() {
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAYAAAC56t6BAAAAEUlEQVR4nGP8z8Dwn4EBCwAAKAQB/VIqZQAAAABJRU5ErkJggg==";
+        let tex = "$\\displaystyle x^{2}$ (output.rs test)";
+        let output = json!({
+            "output_type": "execute_result",
+            "data": {"text/latex": [tex], "text/plain": ["x**2"]},
+        });
+        let style = LatexStyle {
+            fg: (1, 2, 3),
+            ppi: 100,
+        };
+        let mut options = LayoutOptions {
+            max_lines: 20,
+            images: Some(ImageLayout {
+                cell_size: (1, 1),
+                max_cols: 80,
+                max_rows: 20,
+            }),
+            latex: None,
+            latex_generation: 0,
+        };
+        // Without LaTeX rendering the text fallback is shown.
+        let blocks = blocks(std::slice::from_ref(&output), options);
+        assert_eq!(None, blocks[0].image);
+        assert_eq!(vec!["x**2".to_string()], blocks[0].lines);
+
+        // Once rendered, the image.
+        super::super::latex::insert(tex, style, png);
+        options.latex = Some(style);
+        let blocks = super::blocks(&[output], options);
+        let image = blocks[0].image.as_ref().unwrap();
+        assert_eq!((2, 3), (image.cols, image.rows));
+        assert_eq!(png, &*image.png_base64);
     }
 
     #[test]

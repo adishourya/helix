@@ -99,6 +99,25 @@ fn decode_base64(input: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// Standard base64 with padding, as notebooks store PNGs.
+pub(crate) fn encode_base64(input: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let bits = chunk.iter().enumerate().fold(0u32, |bits, (i, &byte)| {
+            bits | (byte as u32) << (16 - 8 * i)
+        });
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(ALPHABET[(bits >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
 /// The number of columns and rows to show an image of `size` pixels in: its natural size,
 /// shrunk to fit into `max` cells keeping the aspect ratio.
 pub fn fit(size: (u32, u32), cell: (u16, u16), max: (u16, u16)) -> (u16, u16) {
@@ -219,6 +238,16 @@ mod test {
         assert_eq!(Some(b"hello".to_vec()), decode_base64("aGVsbG8="));
         assert_eq!(Some(b"hi!".to_vec()), decode_base64("aGkh"));
         assert_eq!(None, decode_base64("a?=="));
+    }
+
+    #[test]
+    fn encodes_base64() {
+        assert_eq!("", encode_base64(b""));
+        assert_eq!("aGVsbG8=", encode_base64(b"hello"));
+        assert_eq!("aGkh", encode_base64(b"hi!"));
+        assert_eq!("aA==", encode_base64(b"h"));
+        let bytes: Vec<u8> = (0..=255).collect();
+        assert_eq!(Some(bytes.clone()), decode_base64(&encode_base64(&bytes)));
     }
 
     #[test]

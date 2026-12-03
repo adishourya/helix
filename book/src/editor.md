@@ -407,6 +407,7 @@ k = "notebook_restart"
 | `max-output-lines` | Maximum number of lines shown for each output; tracebacks keep their last lines | `20` |
 | `images` | Show PNG outputs (e.g. plots) as images: `auto` (in kitty and Ghostty, outside tmux), `always` or `never`. Otherwise their text is shown | `"auto"` |
 | `max-image-rows` | Maximum height of images in lines; images are also shrunk to fit the view's width | `20` |
+| `latex` | When images are shown, render LaTeX outputs (e.g. `display(Math(...))`, sympy) as images with [`typst`](https://typst.app) and its mitex package, which `typst` downloads on first use. Rendering happens in the background, one formula at a time, with the text shown meanwhile; results are cached in Helix's cache directory. Without `typst` the text is shown | `true` |
 | `python` | The Python to run kernels with. `auto` uses the closest `.venv` in the notebook's directory or above, then `$VIRTUAL_ENV`, then `python3`. Other values are a command, split at whitespace | `"auto"` |
 
 ### `[editor.search]` Section

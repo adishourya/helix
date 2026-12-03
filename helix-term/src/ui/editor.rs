@@ -95,6 +95,13 @@ impl EditorView {
 
         let view_offset = doc.view_offset(view.id);
 
+        if doc.notebook.is_some() {
+            // LaTeX outputs are drawn in the theme's text color.
+            helix_view::notebook::latex::set_foreground(
+                theme.get("ui.text").fg,
+                theme.get("ui.background").bg,
+            );
+        }
         let text_annotations = view.text_annotations(doc, Some(theme));
         let mut decorations = DecorationManager::default();
 

@@ -19,6 +19,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 pub mod kernel;
+pub mod latex;
 pub mod output;
 pub use output::{LayoutOptions, Placement};
 
