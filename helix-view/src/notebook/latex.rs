@@ -23,7 +23,7 @@ use crate::graphics::Color;
 const MITEX: &str = "@preview/mitex:0.2.7";
 
 /// Bumped when [`source`] changes how formulas look, so cached renders aren't reused.
-const RENDER_VERSION: u8 = 3;
+const RENDER_VERSION: u8 = 4;
 
 /// Font size formulas are typeset at; the resolution scales them to the terminal's font.
 const FONT_PT: f64 = 11.0;
@@ -31,23 +31,32 @@ const FONT_PT: f64 = 11.0;
 /// Text color used when the theme's isn't known: light, as most themes are dark.
 const DEFAULT_FOREGROUND: (u8, u8, u8) = (0xd0, 0xd0, 0xd0);
 
-/// How formulas look: their color and resolution.
+/// How formulas look: their color, resolution and the terminal's cell size in pixels, which
+/// images are padded to a whole number of so the terminal doesn't scale them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct LatexStyle {
     pub fg: (u8, u8, u8),
     pub ppi: u16,
+    pub cell: (u16, u16),
 }
 
 impl LatexStyle {
     /// The style for the theme's text color (see [`set_foreground`]) and a terminal with cells
-    /// `cell_height` pixels high: formulas are scaled so their text is about the size of the
-    /// terminal's.
-    pub fn new(cell_height: u16) -> Self {
-        // A terminal font is about 1/1.25 of the cell height.
-        let ppi = f64::from(cell_height.max(1)) * 72.0 / (FONT_PT * 1.25);
+    /// of `cell` pixels: formulas are scaled so their text is about the size of the terminal's,
+    /// times `scale` (the `latex-scale` setting).
+    pub fn new(cell: (u16, u16), scale: f32) -> Self {
+        // A terminal font is about 1/1.25 of the cell height. Fonts and line heights differ,
+        // which `scale` corrects.
+        let scale = if scale.is_finite() && scale > 0.0 {
+            f64::from(scale)
+        } else {
+            1.0
+        };
+        let ppi = f64::from(cell.1.max(1)) * 72.0 / (FONT_PT * 1.25) * scale;
         Self {
             fg: foreground(),
-            ppi: ppi.round().clamp(30.0, 600.0) as u16,
+            ppi: ppi.round().clamp(30.0, 1200.0) as u16,
+            cell: (cell.0.max(1), cell.1.max(1)),
         }
     }
 }
@@ -249,12 +258,27 @@ fn source(fg: (u8, u8, u8)) -> String {
     let (r, g, b) = fg;
     format!(
         r#"#import "{MITEX}": mitex, mitext
-#set page(width: auto, height: auto, margin: 1pt, fill: none)
 #set text(fill: rgb({r}, {g}, {b}), size: {FONT_PT}pt, top-edge: "bounds", bottom-edge: "bounds")
 // Inline formulas in display style, as tall as formulas on their own. The label stops the rule
 // from matching its own output.
 #show math.equation.where(block: false): it => if it.at("label", default: none) == <display> {{ it }} else [#math.equation(block: false, math.display(it.body))<display>]
-#if sys.inputs.mode == "math" {{ mitex(sys.inputs.tex) }} else {{ mitext(sys.inputs.tex) }}
+#let body = if sys.inputs.mode == "math" {{ mitex(sys.inputs.tex) }} else {{ mitext(sys.inputs.tex) }}
+// The page is a whole number of terminal cells (less half a pixel, so rounding can't add a
+// cell), so the terminal shows the image at its size rather than scaling it to fill the cells.
+#context {{
+  let pixel = 72pt / float(sys.inputs.ppi)
+  let cell-width = float(sys.inputs.cell-width) * pixel
+  let cell-height = float(sys.inputs.cell-height) * pixel
+  let size = measure(body)
+  let cells(length, cell) = calc.ceil((length + 2pt) / cell) * cell - pixel / 2
+  page(
+    width: cells(size.width, cell-width),
+    height: cells(size.height, cell-height),
+    margin: 0pt,
+    fill: none,
+    align(left + horizon, pad(x: 1pt, body)),
+  )
+}}
 "#
     )
 }
@@ -277,6 +301,12 @@ fn render(tex: &str, style: LatexStyle, dir: &Path) -> anyhow::Result<Vec<u8>> {
         .arg(format!("mode={mode}"))
         .arg("--input")
         .arg(format!("tex={tex}"))
+        .arg("--input")
+        .arg(format!("ppi={}", style.ppi))
+        .arg("--input")
+        .arg(format!("cell-width={}", style.cell.0))
+        .arg("--input")
+        .arg(format!("cell-height={}", style.cell.1))
         .arg("--format=png")
         .arg(format!("--ppi={}", style.ppi))
         .arg(&main)
@@ -317,12 +347,15 @@ fn strip_math(tex: &str) -> Option<&str> {
 fn key(tex: &str, style: LatexStyle) -> u64 {
     let mut hash: u64 = 0xcbf29ce484222325;
     let (r, g, b) = style.fg;
-    let parts: [&[u8]; 5] = [
+    let (cell_width, cell_height) = style.cell;
+    let parts: [&[u8]; 7] = [
         MITEX.as_bytes(),
         &[RENDER_VERSION],
         tex.as_bytes(),
         &[r, g, b],
         &style.ppi.to_le_bytes(),
+        &cell_width.to_le_bytes(),
+        &cell_height.to_le_bytes(),
     ];
     for part in parts {
         for &byte in part.iter().chain(&[0xff]) {
@@ -358,11 +391,22 @@ mod test {
         let style = LatexStyle {
             fg: (1, 2, 3),
             ppi: 100,
+            cell: (10, 20),
         };
         let base = key("x", style);
         assert_eq!(base, key("x", style));
         assert_ne!(base, key("y", style));
         assert_ne!(base, key("x", LatexStyle { ppi: 101, ..style }));
+        assert_ne!(
+            base,
+            key(
+                "x",
+                LatexStyle {
+                    cell: (10, 21),
+                    ..style
+                }
+            )
+        );
         assert_ne!(
             base,
             key(
@@ -393,6 +437,7 @@ mod test {
         let style = LatexStyle {
             fg: (200, 100, 50),
             ppi: 150,
+            cell: (11, 23),
         };
         for tex in [
             "$\\displaystyle \\frac{\\sqrt{\\pi}}{2}$",
@@ -402,6 +447,17 @@ mod test {
             let png = render(tex, style, &dir).unwrap();
             let size = crate::images::png_size(&crate::images::encode_base64(&png)).unwrap();
             assert!(size.0 > 10 && size.1 > 10, "{tex}: {size:?}");
+            // A whole number of cells, so the terminal doesn't scale it: exactly that many
+            // cells in `images::fit`.
+            let (cols, rows) = crate::images::fit(size, style.cell, (200, 50));
+            assert!(
+                u32::from(cols * style.cell.0) - size.0 <= 1,
+                "{tex}: {size:?}"
+            );
+            assert!(
+                u32::from(rows * style.cell.1) - size.1 <= 1,
+                "{tex}: {size:?}"
+            );
         }
         // Text lines grow to fit tall inline formulas rather than clipping them.
         let line = render("The value is $x$", style, &dir).unwrap();

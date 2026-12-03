@@ -1092,6 +1092,8 @@ pub struct NotebookConfig {
     /// Render `text/latex` outputs as images with `typst` when images are shown. Defaults to
     /// true.
     pub latex: bool,
+    /// Size of rendered LaTeX relative to the estimated terminal font size. Defaults to 1.0.
+    pub latex_scale: LatexScale,
     /// The Python to run the kernel with: `auto` looks for a `.venv` next to the file or above
     /// it, then `$VIRTUAL_ENV`, then uses `python3`.
     pub python: String,
@@ -1105,8 +1107,29 @@ impl Default for NotebookConfig {
             images: NotebookImages::Auto,
             max_image_rows: 20,
             latex: true,
+            latex_scale: LatexScale(1.0),
             python: "auto".to_string(),
         }
+    }
+}
+
+/// A positive scale factor for `notebook.latex-scale`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct LatexScale(pub f32);
+
+// The scale is checked to be a finite number when deserialized.
+impl Eq for LatexScale {}
+
+impl<'de> Deserialize<'de> for LatexScale {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let scale = f32::deserialize(deserializer)?;
+        if !(scale.is_finite() && scale > 0.0) {
+            return Err(serde::de::Error::custom(
+                "latex-scale must be a positive number",
+            ));
+        }
+        Ok(Self(scale))
     }
 }
 

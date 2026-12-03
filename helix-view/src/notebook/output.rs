@@ -360,6 +360,7 @@ mod test {
         let style = LatexStyle {
             fg: (1, 2, 3),
             ppi: 100,
+            cell: (1, 1),
         };
         let mut options = LayoutOptions {
             max_lines: 20,

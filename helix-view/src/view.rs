@@ -545,9 +545,9 @@ impl View {
                 max_rows: config.max_image_rows.max(1),
             }
         });
-        let latex = images
-            .filter(|_| config.latex)
-            .map(|layout| crate::notebook::latex::LatexStyle::new(layout.cell_size.1));
+        let latex = images.filter(|_| config.latex).map(|layout| {
+            crate::notebook::latex::LatexStyle::new(layout.cell_size, config.latex_scale.0)
+        });
         crate::notebook::LayoutOptions {
             max_lines: config.max_output_lines,
             images,
