@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use helix_core::{Position, RopeSlice};
-use helix_view::graphics::Modifier;
+use helix_view::graphics::{Modifier, Rect};
 use helix_view::images::{self, ImageRegistry};
 use helix_view::notebook::output::OutputKind;
 use helix_view::notebook::{parse_marker, Placement};
@@ -98,6 +98,8 @@ pub struct CellOutputs<'a> {
     text_style: Style,
     stderr_style: Style,
     error_style: Style,
+    /// Background of output rows, so outputs stand apart from code.
+    row_style: Option<Style>,
 }
 
 impl<'a> CellOutputs<'a> {
@@ -116,11 +118,18 @@ impl<'a> CellOutputs<'a> {
         let bar_style = theme
             .try_get("ui.notebook.output")
             .unwrap_or_else(|| theme.get("ui.virtual.inlay-hint"));
+        let row_style = super::rows::output_row_style(theme);
+        // The row style's foreground, if any, colors output text.
+        let text_style = match row_style.and_then(|style| style.fg) {
+            Some(fg) => theme.get("ui.text").fg(fg),
+            None => theme.get("ui.text"),
+        };
         Some(Self {
             placements,
             images,
             bar_style,
-            text_style: theme.get("ui.text"),
+            row_style: row_style.map(|style| Style { fg: None, ..style }),
+            text_style,
             stderr_style: theme.get("warning"),
             error_style: theme.get("error"),
         })
@@ -150,6 +159,17 @@ impl Decoration for CellOutputs<'_> {
         };
         let width = renderer.viewport.width as usize;
         let mut row = pos.visual_line + virt_off.row as u16;
+        if let Some(row_style) = self.row_style {
+            let viewport = renderer.viewport;
+            // Rows below the view are left alone (they'd be the statusline's).
+            let first = pos.visual_line + virt_off.row as u16;
+            let visible_end = (renderer.offset.row as u16).saturating_add(viewport.height);
+            let height = (placement.height() as u16).min(visible_end.saturating_sub(first));
+            renderer.set_style(
+                Rect::new(viewport.x, first, viewport.width, height),
+                row_style,
+            );
+        }
         for block in &placement.blocks {
             let style = dim(match block.kind {
                 OutputKind::Text => self.text_style,
