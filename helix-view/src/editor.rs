@@ -313,6 +313,9 @@ pub struct Config {
     pub cursorline: bool,
     /// Highlight the columns cursors are currently on. Defaults to false.
     pub cursorcolumn: bool,
+    /// Shade the rows of lines that are only a comment (`ui.background.comment`). Defaults to
+    /// true.
+    pub shade_comment_rows: bool,
     #[serde(deserialize_with = "deserialize_gutter_seq_or_struct")]
     pub gutters: GutterConfig,
     /// Middle click paste support. Defaults to true.
@@ -1094,6 +1097,9 @@ pub struct NotebookConfig {
     pub latex: bool,
     /// Size of rendered LaTeX relative to the estimated terminal font size. Defaults to 1.0.
     pub latex_scale: LatexScale,
+    /// Shade the rows of cell outputs and color their text (`ui.notebook.output.background`).
+    /// Defaults to true.
+    pub shade_outputs: bool,
     /// The Python to run the kernel with: `auto` looks for a `.venv` next to the file or above
     /// it, then `$VIRTUAL_ENV`, then uses `python3`.
     pub python: String,
@@ -1108,6 +1114,7 @@ impl Default for NotebookConfig {
             max_image_rows: 20,
             latex: true,
             latex_scale: LatexScale(1.0),
+            shade_outputs: true,
             python: "auto".to_string(),
         }
     }
@@ -1332,6 +1339,7 @@ impl Default for Config {
             line_number: LineNumber::Absolute,
             cursorline: false,
             cursorcolumn: false,
+            shade_comment_rows: true,
             gutters: GutterConfig::default(),
             middle_click_paste: true,
             auto_pairs: AutoPairConfig::default(),

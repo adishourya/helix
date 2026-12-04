@@ -2,6 +2,7 @@
 //! notebook outputs, so they stand apart from code.
 
 use helix_core::RopeSlice;
+use helix_view::editor::NotebookConfig;
 use helix_view::graphics::{Color, Rect};
 use helix_view::theme::Style;
 use helix_view::{Document, Theme};
@@ -42,8 +43,12 @@ pub fn row_style(theme: &Theme, scope: &str, amount: f32) -> Option<Style> {
 }
 
 /// The style of notebook output rows: `ui.notebook.output.background`, whose foreground (if
-/// set) colors output text, or a shade of the background.
-pub fn output_row_style(theme: &Theme) -> Option<Style> {
+/// set) colors output text, or a shade of the background. `None` when
+/// `notebook.shade-outputs` is off.
+pub fn output_row_style(theme: &Theme, config: &NotebookConfig) -> Option<Style> {
+    if !config.shade_outputs {
+        return None;
+    }
     row_style(theme, "ui.notebook.output.background", OUTPUT_SHADE)
 }
 
@@ -96,8 +101,9 @@ impl Decoration for CommentRows<'_> {
 
 #[cfg(test)]
 mod test {
-    use super::{is_comment_line, row_style};
+    use super::{is_comment_line, output_row_style, row_style};
     use helix_core::Rope;
+    use helix_view::editor::NotebookConfig;
     use helix_view::graphics::Color;
     use helix_view::Theme;
 
@@ -134,6 +140,18 @@ mod test {
 
         // Nothing to derive from: the terminal's background.
         assert_eq!(None, row_style(&theme(""), "ui.background.comment", 0.1));
+    }
+
+    #[test]
+    fn output_shading_can_be_turned_off() {
+        let theme = theme(r##""ui.notebook.output.background" = { bg = "#123456" }"##);
+        let mut config = NotebookConfig::default();
+        assert!(output_row_style(&theme, &config).is_some());
+        config.shade_outputs = false;
+        assert_eq!(None, output_row_style(&theme, &config));
+
+        let config: NotebookConfig = toml::from_str("shade-outputs = false").unwrap();
+        assert!(!config.shade_outputs);
     }
 
     #[test]

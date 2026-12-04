@@ -41,6 +41,7 @@
 | `shell` | Shell to use when running external commands | Unix: `["sh", "-c"]`<br/>Windows: `["cmd", "/C"]` |
 | `line-number` | Line number display: `absolute` simply shows each line's number, while `relative` shows the distance from the current line. When unfocused or in insert mode, `relative` will still show absolute line numbers | `"absolute"` |
 | `cursorline` | Highlight all lines with a cursor | `false` |
+| `shade-comment-rows` | Give lines that are only a comment a background across the view: `ui.background.comment` in the theme, or a shade of `ui.background` | `true` |
 | `cursorcolumn` | Highlight all columns with a cursor | `false` |
 | `continue-comments` | if helix should automatically add a line comment token if you create a new line inside a comment. | `true` |
 | `gutters` | Gutters to display: Available are `diagnostics` and `diff` and `line-numbers` and `spacer` and `code-action-hint`, note that `diagnostics` also includes other features like breakpoints, 1-width padding will be inserted if gutters is non-empty | `["diagnostics", "spacer", "line-numbers", "spacer", "diff"]` |
@@ -408,6 +409,7 @@ k = "notebook_restart"
 | `images` | Show PNG outputs (e.g. plots) as images: `auto` (in kitty and Ghostty, outside tmux), `always` or `never`. Otherwise their text is shown | `"auto"` |
 | `max-image-rows` | Maximum height of images in lines; images are also shrunk to fit the view's width | `20` |
 | `latex` | When images are shown, render LaTeX outputs (e.g. `display(Math(...))`, sympy) as images with [`typst`](https://typst.app) and its mitex package, which `typst` downloads on first use. Rendering happens in the background, one formula at a time, with the text shown meanwhile; results are cached in Helix's cache directory. Without `typst` the text is shown | `true` |
+| `shade-outputs` | Give the rows of cell outputs a background and their text a color: `ui.notebook.output.background` in the theme, or a shade of `ui.background` | `true` |
 | `latex-scale` | Size of rendered LaTeX relative to the terminal's font size, which is estimated from the cell height: raise it if formulas look smaller than your text (e.g. with a taller line height), lower it if they look larger | `1.0` |
 | `python` | The Python to run kernels with. `auto` uses the closest `.venv` in the notebook's directory or above, then `$VIRTUAL_ENV`, then `python3`. Other values are a command, split at whitespace | `"auto"` |
 

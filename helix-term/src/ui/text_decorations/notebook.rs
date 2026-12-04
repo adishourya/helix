@@ -110,7 +110,8 @@ impl<'a> CellOutputs<'a> {
         images: &'a Mutex<ImageRegistry>,
     ) -> Option<Self> {
         let notebook = doc.notebook.as_ref()?;
-        let layout = view.notebook_layout(doc, &doc.config.load().notebook);
+        let config = doc.config.load();
+        let layout = view.notebook_layout(doc, &config.notebook);
         let placements = notebook.placements(doc.text().slice(..), layout);
         if placements.is_empty() {
             return None;
@@ -118,7 +119,7 @@ impl<'a> CellOutputs<'a> {
         let bar_style = theme
             .try_get("ui.notebook.output")
             .unwrap_or_else(|| theme.get("ui.virtual.inlay-hint"));
-        let row_style = super::rows::output_row_style(theme);
+        let row_style = super::rows::output_row_style(theme, &config.notebook);
         // The row style's foreground, if any, colors output text.
         let text_style = match row_style.and_then(|style| style.fg) {
             Some(fg) => theme.get("ui.text").fg(fg),

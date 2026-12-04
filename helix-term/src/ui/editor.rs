@@ -97,7 +97,7 @@ impl EditorView {
 
         if doc.notebook.is_some() {
             // LaTeX outputs are drawn in the color of output text, against output rows.
-            let rows = text_decorations::output_row_style(theme);
+            let rows = text_decorations::output_row_style(theme, &config.notebook);
             helix_view::notebook::latex::set_foreground(
                 rows.and_then(|style| style.fg).or(theme.get("ui.text").fg),
                 rows.and_then(|style| style.bg)
@@ -108,8 +108,10 @@ impl EditorView {
         let mut decorations = DecorationManager::default();
 
         // Before the cursorline, which is drawn over it.
-        if let Some(comment_rows) = text_decorations::CommentRows::new(doc, theme) {
-            decorations.add_decoration(comment_rows);
+        if config.shade_comment_rows {
+            if let Some(comment_rows) = text_decorations::CommentRows::new(doc, theme) {
+                decorations.add_decoration(comment_rows);
+            }
         }
 
         if is_focused && config.cursorline {
