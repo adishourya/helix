@@ -40,6 +40,21 @@ pub struct PullAllDocumentsDiagnosticsEvent {
     pub language_servers: HashSet<LanguageServerId>,
 }
 
+/// The mouse rests on a symbol (or stopped doing so).
+pub enum MouseHoverEvent {
+    Hover {
+        doc: DocumentId,
+        view: ViewId,
+        /// The char under the mouse.
+        pos: usize,
+        /// The screen cell of the mouse, where the popup goes.
+        row: u16,
+        col: u16,
+        delay: std::time::Duration,
+    },
+    Cancel,
+}
+
 pub struct CodeActionHintEvent {
     pub document_id: DocumentId,
     pub view_id: ViewId,

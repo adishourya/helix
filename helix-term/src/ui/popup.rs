@@ -253,6 +253,8 @@ impl<T: Component> Popup<T> {
                 self.scroll_half_page_up();
                 EventResult::Consumed(None)
             }
+            // Moving over the popup (e.g. to read or scroll it) is not moving over the editor.
+            MouseEventKind::Moved => EventResult::Consumed(None),
             _ => EventResult::Ignored(None),
         }
     }

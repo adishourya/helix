@@ -106,7 +106,8 @@ impl DiagnosticsHandler {
     }
     pub fn show_cursorline_diagnostics(&self, doc: &Document, view: ViewId) -> bool {
         // if !self.active {
-        if !self.active || !doc.config.load().enable_diagnostics {
+        let config = doc.config.load();
+        if !self.active || !config.enable_diagnostics || !config.enable_diagnostics_messages {
             return false;
         }
         let cursor_line = doc

@@ -178,10 +178,8 @@ fn update_completion_filter(cx: &mut commands::Context, c: Option<char>) {
             if completion.is_empty() || c.is_some_and(|c| !char_is_word(c)) {
                 editor_view.clear_completion(cx.editor);
                 // clearing completions might mean we want to immediately rerequest them (usually
-                // this occurs if typing a trigger char)
-                if c.is_some() {
-                    trigger_auto_completion(cx.editor, false);
-                }
+                // this occurs if typing a trigger char, or deleting back into another word)
+                trigger_auto_completion(cx.editor, false);
             } else {
                 let handle = cx.editor.handlers.completions.request_controller.restart();
                 request_incomplete_completion_list(cx.editor, handle)
@@ -216,7 +214,30 @@ fn completion_post_command_hook(
         } else {
             let event = match command {
                 MappableCommand::Static {
-                    name: "delete_char_backward" | "delete_word_forward" | "delete_char_forward",
+                    name: "delete_char_backward" | "delete_word_backward",
+                    ..
+                } => {
+                    let (view, doc) = current!(cx.editor);
+                    let primary_cursor = doc
+                        .selection(view.id)
+                        .primary()
+                        .cursor(doc.text().slice(..));
+                    cx.editor
+                        .handlers
+                        .completions
+                        .event(CompletionEvent::DeleteText {
+                            cursor: primary_cursor,
+                        });
+                    // Deleting back into a word brings its completions back, like typing it.
+                    cx.callback.push(Box::new(|_, cx| {
+                        if cx.editor.mode == Mode::Insert {
+                            trigger_auto_completion(cx.editor, false)
+                        }
+                    }));
+                    return Ok(());
+                }
+                MappableCommand::Static {
+                    name: "delete_word_forward" | "delete_char_forward",
                     ..
                 } => {
                     let (view, doc) = current!(cx.editor);

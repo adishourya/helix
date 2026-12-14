@@ -15,7 +15,7 @@ use crate::{
 };
 
 use helix_core::{
-    diagnostic::NumberOrString,
+    diagnostic::{NumberOrString, Severity},
     graphemes::{next_grapheme_boundary, prev_grapheme_boundary},
     movement::Direction,
     syntax::{self, OverlayHighlights},
@@ -47,6 +47,8 @@ pub struct EditorView {
     terminal_focused: bool,
     /// The view whose scrollbar is being dragged with the mouse.
     scrollbar_drag: Option<ViewId>,
+    /// The word under the mouse that a hover popup is for (or pending for): view, char range.
+    mouse_hover_word: Option<(ViewId, ops::Range<usize>)>,
 }
 
 #[derive(Debug, Clone)]
@@ -71,6 +73,7 @@ impl EditorView {
             spinners: ProgressSpinners::default(),
             terminal_focused: true,
             scrollbar_drag: None,
+            mouse_hover_word: None,
         }
     }
 
@@ -216,7 +219,7 @@ impl EditorView {
             decorations.add_decoration(markers);
         }
         let config = doc.config.load();
-        if config.enable_diagnostics {
+        if config.enable_diagnostics && config.enable_diagnostics_messages {
             let width = view.inner_width(doc);
             let enable_cursor_line = view
                 .diagnostics_handler
@@ -235,6 +238,15 @@ impl EditorView {
         if let Some(outputs) = text_decorations::CellOutputs::new(doc, view, theme, &editor.images)
         {
             decorations.add_decoration(outputs);
+        }
+        // Last, so the dimmed foreground is patched over everything drawn on the line.
+        if is_focused && config.zen.enable && config.zen.dim {
+            let text = doc.text().slice(..);
+            decorations.add_decoration(text_decorations::ZenDim::new(
+                text,
+                text.char_to_line(primary_cursor),
+                theme,
+            ));
         }
         // Don't flag the whitespace the user is typing as trailing.
         let trailing_whitespace_exempt_line = (is_focused && editor.mode() == Mode::Insert)
@@ -266,6 +278,7 @@ impl EditorView {
 
         // if config.inline_diagnostics.disabled()
         if config.enable_diagnostics
+            && config.enable_diagnostics_messages
             && config.inline_diagnostics.disabled()
             && config.end_of_line_diagnostics == DiagnosticFilter::Disable
         {
@@ -277,7 +290,12 @@ impl EditorView {
         }
 
         if let Some(bar) = view.scrollbar_area() {
-            Self::render_scrollbar(doc, view, bar, theme, surface);
+            Self::render_scrollbar(doc, view, bar, theme, config.enable_diagnostics, surface);
+        }
+
+        // Zen mode has no statusline.
+        if view.zen.is_some() {
+            return;
         }
 
         let statusline_area = view
@@ -291,12 +309,60 @@ impl EditorView {
         statusline::render(&mut context, statusline_area, surface)
     }
 
-    /// Like the scrollbar of menus: `fg` colors the thumb, `bg` the track.
+    /// Draws the rest of the highlighted completion after the cursor, in grey. Only at the end
+    /// of a line, so it never covers text.
+    fn render_ghost_text(completion: &Completion, editor: &Editor, surface: &mut Surface) {
+        let config = editor.config();
+        if !config.completion_menu.ghost_text {
+            return;
+        }
+        let Some(ghost) = completion.ghost_text(config.preview_completion_insert) else {
+            return;
+        };
+        let (view, doc) = current_ref!(editor);
+        let text = doc.text().slice(..);
+        let cursor = doc.selection(view.id).primary().cursor(text);
+        let line = text.char_to_line(cursor);
+        let line_end = text.line_to_char(line) + text.line(line).len_chars();
+        if !text
+            .slice(cursor..line_end)
+            .chars()
+            .all(char::is_whitespace)
+        {
+            return;
+        }
+        let Some(pos) = view.screen_coords_at_pos(doc, text, cursor) else {
+            return;
+        };
+        // Relative to the text area.
+        let inner = view.inner_area(doc);
+        let x = inner.x + pos.col as u16;
+        if x >= inner.right() {
+            return;
+        }
+        let theme = &editor.theme;
+        let style = theme
+            .try_get_exact("ui.virtual.completion-preview")
+            .or_else(|| theme.try_get("ui.virtual.inlay-hint"))
+            .unwrap_or_else(|| theme.get("comment"));
+        surface.set_stringn(
+            x,
+            inner.y + pos.row as u16,
+            &ghost,
+            (inner.right() - x) as usize,
+            style,
+        );
+    }
+
+    /// Like the scrollbar of menus: `fg` colors the thumb, `bg` the track. Diagnostics are
+    /// marked on top, in the color of their severity (`ui.scrollbar.<severity>`, else the
+    /// `<severity>` scope).
     fn render_scrollbar(
         doc: &Document,
         view: &View,
         bar: Rect,
         theme: &Theme,
+        diagnostics: bool,
         surface: &mut Surface,
     ) {
         let style = theme
@@ -314,6 +380,45 @@ impl EditorView {
                 continue;
             };
             let cell = &mut surface[(bar.x, bar.y + row)];
+            cell.set_symbol("▐");
+            cell.set_fg(color);
+        }
+
+        if !diagnostics || doc.diagnostics().is_empty() {
+            return;
+        }
+        // The most severe diagnostic of each row.
+        let mut marks: Vec<Option<Severity>> = vec![None; bar.height as usize];
+        for diagnostic in doc.diagnostics() {
+            if let Some(row) = view.scrollbar_row_of_line(doc, diagnostic.line) {
+                let mark = &mut marks[row as usize];
+                *mark = (*mark).max(Some(diagnostic.severity()));
+            }
+        }
+        let severity_color = |severity: Severity| {
+            let name = match severity {
+                Severity::Error => "error",
+                Severity::Warning => "warning",
+                Severity::Info => "info",
+                Severity::Hint => "hint",
+            };
+            theme
+                .try_get_exact(&format!("ui.scrollbar.{name}"))
+                .unwrap_or_else(|| theme.get(name))
+                .fg
+        };
+        let colors = [
+            Severity::Hint,
+            Severity::Info,
+            Severity::Warning,
+            Severity::Error,
+        ]
+        .map(severity_color);
+        for (row, mark) in marks.into_iter().enumerate() {
+            let Some(color) = mark.and_then(|severity| colors[severity as usize]) else {
+                continue;
+            };
+            let cell = &mut surface[(bar.x, bar.y + row as u16)];
             cell.set_symbol("▐");
             cell.set_fg(color);
         }
@@ -1274,6 +1379,70 @@ impl EditorView {
 
     /// Scrolls the view so that its scrollbar thumb is centered on the screen row `row`, moving
     /// the cursor into the view like scrolling with the mouse wheel does.
+    /// Starts the hover popup timer when the mouse moves onto a word, and drops the popup when
+    /// it moves off it (with the returned callback).
+    fn mouse_hover(
+        &mut self,
+        cxt: &mut commands::Context,
+        row: u16,
+        column: u16,
+    ) -> Option<crate::compositor::Callback> {
+        let editor = &*cxt.editor;
+        let config = editor.config();
+        let word = (config.lsp.mouse_hover && self.completion.is_none())
+            .then(|| {
+                editor.tree.views().find_map(|(view, _focus)| {
+                    let doc = &editor.documents[&view.doc];
+                    let pos = view.pos_at_screen_coords(doc, row, column, true)?;
+                    Some((view.id, doc, pos))
+                })
+            })
+            .flatten()
+            .and_then(|(view, doc, pos)| {
+                let text = doc.text().slice(..);
+                if pos >= text.len_chars() || !helix_core::chars::char_is_word(text.char(pos)) {
+                    return None;
+                }
+                doc.language_servers_with_feature(syntax::config::LanguageServerFeature::Hover)
+                    .next()?;
+                let range = helix_core::textobject::textobject_word(
+                    text,
+                    Range::point(pos),
+                    helix_core::textobject::TextObject::Inside,
+                    1,
+                    false,
+                );
+                Some((view, doc.id(), pos, range.from()..range.to()))
+            });
+        match word {
+            // Still on the same word: let the timer (or popup) be.
+            Some((view, _, _, ref range))
+                if self.mouse_hover_word.as_ref() == Some(&(view, range.clone())) =>
+            {
+                None
+            }
+            Some((view, doc, pos, range)) => {
+                let close = self.end_mouse_hover(cxt);
+                crate::handlers::mouse_hover::hover(cxt.editor, doc, view, pos, row, column);
+                self.mouse_hover_word = Some((view, range));
+                close
+            }
+            None => self.end_mouse_hover(cxt),
+        }
+    }
+
+    /// Cancels a pending hover popup; the returned callback closes a shown one.
+    fn end_mouse_hover(
+        &mut self,
+        cxt: &mut commands::Context,
+    ) -> Option<crate::compositor::Callback> {
+        self.mouse_hover_word.take()?;
+        crate::handlers::mouse_hover::cancel(cxt.editor);
+        Some(Box::new(|compositor, _| {
+            compositor.remove(crate::handlers::mouse_hover::ID);
+        }))
+    }
+
     fn scroll_to_scrollbar_row(cxt: &mut commands::Context, view_id: ViewId, row: u16) {
         cxt.editor.focus(view_id);
         let (view, doc) = current!(cxt.editor);
@@ -1305,9 +1474,32 @@ impl EditorView {
         event: &MouseEvent,
         cxt: &mut commands::Context,
     ) -> EventResult {
-        if event.kind != MouseEventKind::Moved {
-            self.handle_non_key_input(cxt)
+        if event.kind == MouseEventKind::Moved {
+            // Consumed when closing a popup, so that the editor is redrawn without it.
+            return match self.mouse_hover(cxt, event.row, event.column) {
+                Some(close) => EventResult::Consumed(Some(close)),
+                None => EventResult::Ignored(None),
+            };
         }
+        // Clicks and scrolls end hovering.
+        let close_hover = self.end_mouse_hover(cxt);
+        match (self.handle_mouse_action(event, cxt), close_hover) {
+            (result, None) => result,
+            (EventResult::Consumed(callback), Some(close)) => {
+                EventResult::Consumed(Some(chain_callbacks(close, callback)))
+            }
+            (EventResult::Ignored(callback), Some(close)) => {
+                EventResult::Ignored(Some(chain_callbacks(close, callback)))
+            }
+        }
+    }
+
+    fn handle_mouse_action(
+        &mut self,
+        event: &MouseEvent,
+        cxt: &mut commands::Context,
+    ) -> EventResult {
+        self.handle_non_key_input(cxt);
 
         let config = cxt.editor.config();
         let MouseEvent {
@@ -1611,6 +1803,11 @@ impl Component for EditorView {
                 EventResult::Consumed(None)
             }
             Event::Key(mut key) => {
+                // Keys close the hover popup (it auto-closes); hovering the same word should
+                // show it again.
+                if self.mouse_hover_word.take().is_some() {
+                    crate::handlers::mouse_hover::cancel(cx.editor);
+                }
                 cx.editor.reset_idle_timer();
                 canonicalize_key(&mut key);
 
@@ -1749,11 +1946,12 @@ impl Component for EditorView {
 
         // check if bufferline should be rendered
         use helix_view::editor::BufferLine;
-        let use_bufferline = match config.bufferline {
-            BufferLine::Always => true,
-            BufferLine::Multiple if cx.editor.documents.len() > 1 => true,
-            _ => false,
-        };
+        let use_bufferline = !config.zen.enable
+            && match config.bufferline {
+                BufferLine::Always => true,
+                BufferLine::Multiple if cx.editor.documents.len() > 1 => true,
+                _ => false,
+            };
 
         // -1 for commandline and -1 for bufferline
         // taken from https://github.com/helix-editor/helix/pull/12204/files by nik-rev
@@ -1882,6 +2080,10 @@ impl Component for EditorView {
             }
         }
 
+        if let Some(completion) = self.completion.as_ref() {
+            Self::render_ghost_text(completion, cx.editor, surface);
+        }
+
         if let Some(completion) = self.completion.as_mut() {
             completion.render(area, surface, cx);
         }
@@ -1911,4 +2113,17 @@ fn canonicalize_key(key: &mut KeyEvent) {
     {
         key.modifiers.remove(KeyModifiers::SHIFT)
     }
+}
+
+/// A callback running `first`, then `second` if any.
+fn chain_callbacks(
+    first: crate::compositor::Callback,
+    second: Option<crate::compositor::Callback>,
+) -> crate::compositor::Callback {
+    Box::new(move |compositor, cx| {
+        first(compositor, cx);
+        if let Some(second) = second {
+            second(compositor, cx);
+        }
+    })
 }

@@ -364,6 +364,10 @@ These scopes are used for theming the editor interface:
 | `ui.menu`                         | Code and command completion menus                                                              |
 | `ui.menu.selected`                | Selected autocomplete item                                                                     |
 | `ui.menu.scroll`                  | `fg` sets thumb color, `bg` sets track color of scrollbar                                      |
+| `ui.menu.match`                   | Characters of completion labels matching what was typed (falls back to `special`, bold)      |
+| `ui.menu.detail`                  | Type or signature after completion labels (falls back to `comment`)                          |
+| `ui.menu.kind.<kind>`             | Icon of completion items of `<kind>` (`function`, `variable`, `class`, `keyword`, ...; falls back to the matching syntax scope) |
+| `ui.virtual.completion-preview`   | Ghost text of the highlighted completion (falls back to `ui.virtual.inlay-hint`, then `comment`) |
 | `ui.notebook.cell`                | Rule drawn after `# %%` cell markers (falls back to `ui.virtual.indent-guide`)                 |
 | `ui.notebook.output`              | Bar to the left of cell outputs (falls back to `ui.virtual.inlay-hint`)                        |
 | `ui.notebook.output.background`   | Rows of cell outputs; its fg colors output text (defaults to a shade of `ui.background`)        |

@@ -9,10 +9,12 @@ use crate::ui::document::{LinePos, TextRenderer};
 pub use diagnostics::InlineDiagnostics;
 pub use notebook::{CellMarkers, CellOutputs};
 pub use rows::{output_row_style, CommentRows};
+pub use zen::ZenDim;
 
 mod diagnostics;
 mod notebook;
 mod rows;
+mod zen;
 
 /// Decorations are the primary mechanism for extending the text rendering.
 ///

@@ -13,6 +13,8 @@
 - [`[editor.auto-reload]` Section](#editorauto-reload-section)
 - [`[editor.smooth-scroll]` Section](#editorsmooth-scroll-section)
 - [`[editor.notebook]` Section](#editornotebook-section)
+- [`[editor.zen]` Section](#editorzen-section)
+- [`[editor.completion-menu]` Section](#editorcompletion-menu-section)
 - [`[editor.search]` Section](#editorsearch-section)
 - [`[editor.whitespace]` Section](#editorwhitespace-section)
 - [`[editor.indent-guides]` Section](#editorindent-guides-section)
@@ -59,7 +61,7 @@
 | `rulers` | List of column positions at which to display the rulers. Can be overridden by language specific `rulers` in `languages.toml` file | `[]` |
 | `bufferline` | Renders a line at the top of the editor displaying open buffers. Can be `always`, `never` or `multiple` (only shown if more than one buffer is in use) | `"never"` |
 | `fps` | Maximum frames per second for animations (see [`smooth-scroll`](#editorsmooth-scroll-section)) and redraws triggered in the background, such as by language servers. Redraws in response to keypresses are always immediate | `60` |
-| `scrollbar` | Renders a scrollbar in the last column of each view. Click or drag it with the mouse to scroll | `false` |
+| `scrollbar` | Renders a scrollbar in the last column of each view. Click or drag it with the mouse to scroll. Diagnostics are marked on it in the color of their severity (theme scopes `ui.scrollbar.error`, `.warning`, `.info`, `.hint`, falling back to `error`, `warning`, ...) | `false` |
 | `breadcrumbs` | Renders a line at the top of each view showing the file and the symbols (modules, classes, functions, ...) enclosing the cursor, using the language's `tags.scm` query | `false` |
 | `color-modes` | Whether to color the mode indicator with different colors depending on the mode itself | `false` |
 | `text-width` | Maximum line length. Used for the `:reflow` command and soft-wrapping if `soft-wrap.wrap-at-text-width` is set | `80` |
@@ -73,6 +75,7 @@
 | `indent-heuristic` | How the indentation for a newly inserted line is computed: `simple` just copies the indentation level from the previous line, `tree-sitter` computes the indentation based on the syntax tree and `hybrid` combines both approaches. If the chosen heuristic is not available, a different one will be used as a fallback (the fallback order being `hybrid` -> `tree-sitter` -> `simple`). | `"hybrid"` |
 | `jump-label-alphabet` | The characters that are used to generate two character jump labels. Characters at the start of the alphabet are used first. | `"abcdefghijklmnopqrstuvwxyz"` |
 | `enable-diagnostics` | Whether to show diagnostics, such as inline diagnostics and overlay diagnostics | `true` |
+| `enable-diagnostics-messages` | Whether to show the messages of diagnostics (inline, end-of-line and overlay). When `false`, diagnostics are still underlined and marked in the gutter and scrollbar, e.g. to toggle the messages with `:toggle enable-diagnostics-messages` | `true` |
 | `end-of-line-diagnostics` | Minimum severity of diagnostics to render at the end of the line. Set to `disable` to disable entirely. Refer to the setting about `inline-diagnostics` for more details | `"hint"` |
 | `clipboard-provider` | Which API to use for clipboard interaction. One of `pasteboard` (MacOS), `wayland`, `x-clip`, `x-sel`, `win32-yank`, `termux`, `tmux`, `windows`, `termcode`, `none`, or a custom command set. | Platform and environment specific. |
 | `editor-config` | Whether to read settings from [EditorConfig](https://editorconfig.org) files | `true` |
@@ -185,6 +188,8 @@ The following statusline elements can be configured:
 | `display-signature-help-docs` | Display docs under signature help popup             | `true`  |
 | `snippets`      | Enables snippet completions. Requires a server restart (`:lsp-restart`) to take effect after `:config-reload`/`:set`. | `true`  |
 | `goto-reference-include-declaration` | Include declaration in the goto references popup. | `true`  |
+| `mouse-hover` | Show the hover popup when the mouse rests on a symbol | `true` |
+| `mouse-hover-delay` | How long the mouse has to rest before the hover popup shows, in milliseconds | `500` |
 
 [^1]: By default, a progress spinner is shown in the statusline beside the file path.
 
@@ -412,6 +417,32 @@ k = "notebook_restart"
 | `shade-outputs` | Give the rows of cell outputs a background and their text a color: `ui.notebook.output.background` in the theme, or a shade of `ui.background` | `true` |
 | `latex-scale` | Size of rendered LaTeX relative to the terminal's font size, which is estimated from the cell height: raise it if formulas look smaller than your text (e.g. with a taller line height), lower it if they look larger | `1.0` |
 | `python` | The Python to run kernels with. `auto` uses the closest `.venv` in the notebook's directory or above, then `$VIRTUAL_ENV`, then `python3`. Other values are a command, split at whitespace | `"auto"` |
+
+### `[editor.completion-menu]` Section
+
+How the completion menu looks and which keys drive it. Each row shows an icon for the kind
+of item, its label with the typed characters highlighted, and its type or signature.
+
+| Key | Description | Default |
+| --- | ----------- | ------- |
+| `keys` | `helix`: nothing is highlighted until <kbd>Tab</kbd>/<kbd>Ctrl-n</kbd>, which insert the item, and typing on accepts it. `vscode`: the first item is highlighted as soon as the menu opens; <kbd>Tab</kbd> accepts it, <kbd>Up</kbd>/<kbd>Down</kbd>/<kbd>Ctrl-p</kbd>/<kbd>Ctrl-n</kbd>/<kbd>Shift-Tab</kbd> move the highlight without inserting, and <kbd>Enter</kbd> inserts a newline | `"helix"` |
+| `icons` | `nerd-font` (needs a [Nerd Font](https://www.nerdfonts.com)), `letters`, or `none` (the kind is written after the label instead) | `"letters"` |
+| `ghost-text` | Show the rest of the highlighted item (or of the best match) after the cursor, in the style of `ui.virtual.completion-preview`. Only at the end of a line | `true` |
+| `detail` | Show the type or signature of items after their label | `true` |
+| `max-width` | Maximum width of the menu | `60` |
+
+### `[editor.zen]` Section
+
+Zen mode shows the code in a column centered in each view, without gutters, statusline,
+breadcrumbs or bufferline. Lines keep their indentation. Lines outside the paragraph of the
+cursor (the run of non-blank lines around it) are dimmed. Toggle it with `:zen`, for example
+bound as `space.z = ":zen"`.
+
+| Key | Description | Default |
+| --- | ----------- | ------- |
+| `enable` | Whether zen mode is on | `false` |
+| `width` | Width of the centered text column | `100` |
+| `dim` | Dim lines outside the paragraph of the cursor, in the color of the theme scope `ui.zen.dim` (otherwise a color between the text and the background) | `true` |
 
 ### `[editor.search]` Section
 

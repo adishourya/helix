@@ -36,6 +36,11 @@ pub struct Menu<T: Item> {
     viewport: (u16, u16),
     recalculate: bool,
     auto_close: bool,
+    /// VS Code-style keys: tab accepts the highlighted option, up/down only move the highlight
+    /// and enter is left to the editor.
+    vscode_keys: bool,
+    /// Maximum width of the menu.
+    max_width: Option<u16>,
 }
 
 impl<T: Item> Menu<T> {
@@ -61,7 +66,39 @@ impl<T: Item> Menu<T> {
             viewport: (0, 0),
             recalculate: true,
             auto_close: false,
+            vscode_keys: false,
+            max_width: None,
         }
+    }
+
+    pub fn vscode_keys(mut self, vscode_keys: bool) -> Self {
+        self.vscode_keys = vscode_keys;
+        self
+    }
+
+    pub fn max_width(mut self, max_width: Option<u16>) -> Self {
+        self.max_width = max_width;
+        self
+    }
+
+    /// The data passed to [`Item::format`], e.g. to update it when it changes.
+    pub fn data_mut(&mut self) -> &mut T::Data {
+        self.recalculate = true;
+        &mut self.editor_data
+    }
+
+    /// Highlights the first option (without running the callback), or nothing if there are none.
+    pub fn highlight_first(&mut self) {
+        self.cursor = (!self.matches.is_empty()).then_some(0);
+        self.scroll = 0;
+        self.recalculate = true;
+    }
+
+    /// The best match, whether or not it is highlighted.
+    pub fn first(&self) -> Option<&T> {
+        self.matches
+            .first()
+            .map(|(index, _score)| &self.options[*index as usize])
     }
 
     pub fn reset_cursor(&mut self) {
@@ -164,7 +201,16 @@ impl<T: Item> Menu<T> {
         }
 
         len += Self::LEFT_PADDING;
-        let width = len.min(viewport.0 as usize);
+        let max_width = self.max_width.map_or(viewport.0, |max| max.min(viewport.0)) as usize;
+        let width = len.min(max_width);
+
+        // Too wide: take the excess from the widest column.
+        let mut max_lens = max_lens;
+        if len > width {
+            if let Some(widest) = max_lens.iter_mut().max() {
+                *widest = widest.saturating_sub(len - width);
+            }
+        }
 
         self.widths = max_lens
             .into_iter()
@@ -245,6 +291,33 @@ impl<T: Item + 'static> Component for Menu<T> {
             // remove the layer
             compositor.pop();
         }));
+
+        if self.vscode_keys {
+            match event {
+                key!(Tab) => {
+                    return match self.selection() {
+                        Some(selection) => {
+                            (self.callback_fn)(cx.editor, Some(selection), MenuEvent::Validate);
+                            EventResult::Consumed(close_fn)
+                        }
+                        None => EventResult::Ignored(None),
+                    };
+                }
+                shift!(Tab) | key!(Up) | ctrl!('p') => {
+                    self.move_up();
+                    (self.callback_fn)(cx.editor, self.selection(), MenuEvent::Update);
+                    return EventResult::Consumed(None);
+                }
+                key!(Down) | ctrl!('n') => {
+                    self.move_down();
+                    (self.callback_fn)(cx.editor, self.selection(), MenuEvent::Update);
+                    return EventResult::Consumed(None);
+                }
+                // Enter never accepts: the editor inserts the newline (and closes the menu).
+                key!(Enter) => return EventResult::Ignored(None),
+                _ => (),
+            }
+        }
 
         // Ignore tab key when supertab is turned on in order not to interfere
         // with it. (Is there a better way to do this?)
@@ -356,8 +429,11 @@ impl<T: Item + 'static> Component for Menu<T> {
 
         let win_height = area.height as usize;
 
+        // Only the visible rows: formatting can be expensive (match highlighting).
         let rows = options
             .iter()
+            .skip(scroll)
+            .take(win_height)
             .map(|option| option.format(&self.editor_data));
         let table = Table::new(rows)
             .style(style)
@@ -371,8 +447,8 @@ impl<T: Item + 'static> Component for Menu<T> {
             area.clip_left(Self::LEFT_PADDING as u16).clip_right(1),
             surface,
             &mut TableState {
-                offset: scroll,
-                selected: self.cursor,
+                offset: 0,
+                selected: self.cursor.and_then(|cursor| cursor.checked_sub(scroll)),
             },
             false,
         );

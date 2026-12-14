@@ -23,102 +23,366 @@ use nucleo::{
 use tui::text::Spans;
 use tui::{buffer::Buffer as Surface, text::Span};
 
+use std::borrow::Cow;
 use std::cmp::Reverse;
+use std::collections::HashMap;
+
+use helix_core::unicode::width::{UnicodeWidthChar, UnicodeWidthStr};
+use helix_view::editor::{CompletionIcons, CompletionKeys};
+
+/// What completion rows need besides the item: set up once from the config and theme, with
+/// the filter updated as the user types.
+pub struct CompletionRowData {
+    dir_style: Style,
+    filter: String,
+    icons: CompletionIcons,
+    detail: bool,
+    match_style: Style,
+    detail_style: Style,
+    kind_styles: HashMap<&'static str, Style>,
+}
+
+impl CompletionRowData {
+    fn new(editor: &Editor) -> Self {
+        let theme = &editor.theme;
+        let config = editor.config();
+        let kind_styles = KINDS
+            .iter()
+            .map(|kind| {
+                let style = theme
+                    .try_get_exact(&format!("ui.menu.kind.{}", kind.name))
+                    .or_else(|| kind.scope.and_then(|scope| theme.try_get(scope)))
+                    .unwrap_or_default();
+                // Only the color: the row's own background shows through.
+                (
+                    kind.name,
+                    Style::default().fg(style.fg.unwrap_or(Color::Reset)),
+                )
+            })
+            .collect();
+        Self {
+            dir_style: theme.get("ui.text.directory"),
+            filter: String::new(),
+            icons: config.completion_menu.icons,
+            detail: config.completion_menu.detail,
+            match_style: theme.try_get_exact("ui.menu.match").unwrap_or_else(|| {
+                Style::default()
+                    .fg(theme.get("special").fg.unwrap_or(Color::Reset))
+                    .add_modifier(Modifier::BOLD)
+            }),
+            detail_style: theme
+                .try_get_exact("ui.menu.detail")
+                .unwrap_or_else(|| theme.get("comment")),
+            kind_styles,
+        }
+    }
+}
+
+/// A completion item kind: its name (as shown without icons and in `ui.menu.kind.<name>`), Nerd
+/// Font icon, letter, and the syntax scope its icon is colored like.
+pub struct Kind {
+    pub name: &'static str,
+    pub nerd_font: &'static str,
+    pub letter: &'static str,
+    scope: Option<&'static str>,
+}
+
+const fn kind(
+    name: &'static str,
+    nerd_font: &'static str,
+    letter: &'static str,
+    scope: Option<&'static str>,
+) -> Kind {
+    Kind {
+        name,
+        nerd_font,
+        letter,
+        scope,
+    }
+}
+
+pub const KINDS: &[Kind] = &[
+    kind("text", "\u{f027f}", "t", Some("ui.text")),
+    kind("method", "\u{f01a7}", "m", Some("function.method")),
+    kind("function", "\u{f0295}", "f", Some("function")),
+    kind("constructor", "\u{f0ad}", "n", Some("constructor")),
+    kind("field", "\u{f0722}", "p", Some("variable.other.member")),
+    kind("variable", "\u{f002b}", "v", Some("variable")),
+    kind("class", "\u{f0831}", "c", Some("type")),
+    kind("interface", "\u{f0e8}", "i", Some("type")),
+    kind("module", "\u{f487}", "M", Some("namespace")),
+    kind("property", "\u{f0722}", "p", Some("variable.other.member")),
+    kind("unit", "\u{f046d}", "u", Some("constant.numeric")),
+    kind("value", "\u{f03a0}", "V", Some("constant")),
+    kind("enum", "\u{f15d}", "E", Some("type.enum")),
+    kind("keyword", "\u{f030b}", "k", Some("keyword")),
+    kind("snippet", "\u{f0c4}", "s", Some("special")),
+    kind("color", "\u{f03d8}", "C", None),
+    kind("file", "\u{f0219}", "F", Some("ui.text.directory")),
+    kind("reference", "\u{f0207}", "r", Some("variable")),
+    kind("folder", "\u{f024b}", "D", Some("ui.text.directory")),
+    kind("enum_member", "\u{f02b}", "e", Some("type.enum.variant")),
+    kind("constant", "\u{f03ff}", "K", Some("constant")),
+    kind("struct", "\u{f0645}", "S", Some("type")),
+    kind("event", "\u{f0e7}", "z", Some("keyword")),
+    kind("operator", "\u{f0195}", "o", Some("operator")),
+    kind("type_param", "\u{f0284}", "T", Some("type.parameter")),
+    // Non-LSP completions.
+    kind("word", "\u{f027f}", "w", Some("ui.text")),
+    kind("path", "\u{f0219}", "F", Some("ui.text.directory")),
+];
+
+pub fn find_kind(name: &str) -> Option<&'static Kind> {
+    KINDS.iter().find(|kind| kind.name == name)
+}
+
+fn lsp_kind_name(kind: lsp::CompletionItemKind) -> Option<&'static str> {
+    Some(match kind {
+        lsp::CompletionItemKind::TEXT => "text",
+        lsp::CompletionItemKind::METHOD => "method",
+        lsp::CompletionItemKind::FUNCTION => "function",
+        lsp::CompletionItemKind::CONSTRUCTOR => "constructor",
+        lsp::CompletionItemKind::FIELD => "field",
+        lsp::CompletionItemKind::VARIABLE => "variable",
+        lsp::CompletionItemKind::CLASS => "class",
+        lsp::CompletionItemKind::INTERFACE => "interface",
+        lsp::CompletionItemKind::MODULE => "module",
+        lsp::CompletionItemKind::PROPERTY => "property",
+        lsp::CompletionItemKind::UNIT => "unit",
+        lsp::CompletionItemKind::VALUE => "value",
+        lsp::CompletionItemKind::ENUM => "enum",
+        lsp::CompletionItemKind::KEYWORD => "keyword",
+        lsp::CompletionItemKind::SNIPPET => "snippet",
+        lsp::CompletionItemKind::COLOR => "color",
+        lsp::CompletionItemKind::FILE => "file",
+        lsp::CompletionItemKind::REFERENCE => "reference",
+        lsp::CompletionItemKind::FOLDER => "folder",
+        lsp::CompletionItemKind::ENUM_MEMBER => "enum_member",
+        lsp::CompletionItemKind::CONSTANT => "constant",
+        lsp::CompletionItemKind::STRUCT => "struct",
+        lsp::CompletionItemKind::EVENT => "event",
+        lsp::CompletionItemKind::OPERATOR => "operator",
+        lsp::CompletionItemKind::TYPE_PARAMETER => "type_param",
+        kind => {
+            log::error!("Received unknown completion item kind: {:?}", kind);
+            return None;
+        }
+    })
+}
+
+/// The color of an LSP `Color` completion: servers tend to end its documentation with a
+/// `#rrggbb` hex code.
+fn color_swatch(item: &lsp::CompletionItem) -> Option<Color> {
+    let text = match item.documentation.as_ref()? {
+        lsp::Documentation::String(text) => text,
+        lsp::Documentation::MarkupContent(lsp::MarkupContent { value, .. }) => value,
+    };
+    Color::from_hex(text.get(text.len().checked_sub(7)?..)?).ok()
+}
+
+/// Cuts `text` to `max` columns, ending it with `…` if anything was cut.
+fn truncate(text: &str, max: usize) -> Cow<'_, str> {
+    if text.width() <= max {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::new();
+    let mut width = 0;
+    for c in text.chars() {
+        let w = c.width().unwrap_or(0);
+        if width + w + 1 > max {
+            break;
+        }
+        width += w;
+        out.push(c);
+    }
+    out.push('…');
+    Cow::Owned(out)
+}
+
+/// Maximum width of the detail after a label.
+const MAX_DETAIL_WIDTH: usize = 40;
 
 impl menu::Item for CompletionItem {
-    type Data = Style;
+    type Data = CompletionRowData;
 
-    fn format(&self, dir_style: &Self::Data) -> menu::Row<'_> {
-        let deprecated = match self {
+    fn format(&self, data: &Self::Data) -> menu::Row<'_> {
+        let (label, kind_name, raw_kind, deprecated, swatch, detail) = match self {
             CompletionItem::Lsp(LspCompletionItem { item, .. }) => {
-                item.deprecated.unwrap_or_default()
+                let deprecated = item.deprecated.unwrap_or_default()
                     || item
                         .tags
                         .as_ref()
-                        .is_some_and(|tags| tags.contains(&lsp::CompletionItemTag::DEPRECATED))
+                        .is_some_and(|tags| tags.contains(&lsp::CompletionItemTag::DEPRECATED));
+                let kind = item.kind.and_then(lsp_kind_name);
+                let swatch = (kind == Some("color"))
+                    .then(|| color_swatch(item))
+                    .flatten();
+                // `labelDetails.detail` (e.g. a signature) right after the label, then the
+                // description or the detail (e.g. a type or module).
+                let details = item.label_details.as_ref();
+                let inline = details.and_then(|details| details.detail.as_deref());
+                let description = details
+                    .and_then(|details| details.description.as_deref())
+                    .or(item.detail.as_deref());
+                let detail = match (inline, description) {
+                    (Some(inline), Some(description)) => format!("{inline} {description}"),
+                    (Some(text), None) | (None, Some(text)) => text.to_string(),
+                    (None, None) => String::new(),
+                };
+                (
+                    item.label.as_str(),
+                    kind,
+                    kind.unwrap_or(""),
+                    deprecated,
+                    swatch,
+                    detail,
+                )
             }
-            CompletionItem::Other(_) => false,
+            CompletionItem::Other(core::CompletionItem { label, kind, .. }) => {
+                // Path completions of special files (links, sockets, ...) look like files.
+                let name = find_kind(kind)
+                    .map(|kind| kind.name)
+                    .or_else(|| (!kind.is_empty()).then_some("file"));
+                (
+                    label.as_ref(),
+                    name,
+                    kind.as_ref(),
+                    false,
+                    None,
+                    String::new(),
+                )
+            }
+        };
+        let kind = kind_name.and_then(find_kind);
+
+        let base = if deprecated {
+            Style::default().add_modifier(Modifier::CROSSED_OUT)
+        } else if matches!(kind_name, Some("folder")) {
+            data.dir_style
+        } else {
+            Style::default()
         };
 
-        let label = match self {
-            CompletionItem::Lsp(LspCompletionItem { item, .. }) => item.label.as_str(),
-            CompletionItem::Other(core::CompletionItem { label, .. }) => label,
-        };
-
-        let kind = match self {
-            CompletionItem::Lsp(LspCompletionItem { item, .. }) => match item.kind {
-                Some(lsp::CompletionItemKind::TEXT) => "text".into(),
-                Some(lsp::CompletionItemKind::METHOD) => "method".into(),
-                Some(lsp::CompletionItemKind::FUNCTION) => "function".into(),
-                Some(lsp::CompletionItemKind::CONSTRUCTOR) => "constructor".into(),
-                Some(lsp::CompletionItemKind::FIELD) => "field".into(),
-                Some(lsp::CompletionItemKind::VARIABLE) => "variable".into(),
-                Some(lsp::CompletionItemKind::CLASS) => "class".into(),
-                Some(lsp::CompletionItemKind::INTERFACE) => "interface".into(),
-                Some(lsp::CompletionItemKind::MODULE) => "module".into(),
-                Some(lsp::CompletionItemKind::PROPERTY) => "property".into(),
-                Some(lsp::CompletionItemKind::UNIT) => "unit".into(),
-                Some(lsp::CompletionItemKind::VALUE) => "value".into(),
-                Some(lsp::CompletionItemKind::ENUM) => "enum".into(),
-                Some(lsp::CompletionItemKind::KEYWORD) => "keyword".into(),
-                Some(lsp::CompletionItemKind::SNIPPET) => "snippet".into(),
-                Some(lsp::CompletionItemKind::COLOR) => item
-                    .documentation
-                    .as_ref()
-                    .and_then(|docs| {
-                        let text = match docs {
-                            lsp::Documentation::String(text) => text,
-                            lsp::Documentation::MarkupContent(lsp::MarkupContent {
-                                value, ..
-                            }) => value,
-                        };
-                        // Language servers which send Color completion items tend to include a 6
-                        // digit hex code at the end for the color. The extra 1 digit is for the '#'
-                        text.get(text.len().checked_sub(7)?..)
-                    })
-                    .and_then(|c| Color::from_hex(c).ok())
-                    .map_or("color".into(), |color| {
-                        Spans::from(vec![
-                            Span::raw("color "),
-                            Span::styled("■", Style::default().fg(color)),
-                        ])
-                    }),
-                Some(lsp::CompletionItemKind::FILE) => "file".into(),
-                Some(lsp::CompletionItemKind::REFERENCE) => "reference".into(),
-                Some(lsp::CompletionItemKind::FOLDER) => "folder".into(),
-                Some(lsp::CompletionItemKind::ENUM_MEMBER) => "enum_member".into(),
-                Some(lsp::CompletionItemKind::CONSTANT) => "constant".into(),
-                Some(lsp::CompletionItemKind::STRUCT) => "struct".into(),
-                Some(lsp::CompletionItemKind::EVENT) => "event".into(),
-                Some(lsp::CompletionItemKind::OPERATOR) => "operator".into(),
-                Some(lsp::CompletionItemKind::TYPE_PARAMETER) => "type_param".into(),
-                Some(kind) => {
-                    log::error!("Received unknown completion item kind: {:?}", kind);
-                    "".into()
-                }
-                None => "".into(),
-            },
-            CompletionItem::Other(core::CompletionItem { kind, .. }) => kind.as_ref().into(),
-        };
-
-        let label = Span::styled(
-            label,
-            if deprecated {
-                Style::default().add_modifier(Modifier::CROSSED_OUT)
-            } else if kind.0[0].content == "folder" {
-                *dir_style
+        // The label, with the characters matching the filter highlighted.
+        let mut spans = Vec::new();
+        let matched = match_indices(label, &data.filter);
+        let mut matched = matched.iter().peekable();
+        let mut run = String::new();
+        let mut run_matched = false;
+        for (i, c) in label.chars().enumerate() {
+            let is_match = matched.next_if(|&&idx| idx as usize == i).is_some();
+            if is_match != run_matched && !run.is_empty() {
+                let style = if run_matched {
+                    base.patch(data.match_style)
+                } else {
+                    base
+                };
+                spans.push(Span::styled(std::mem::take(&mut run), style));
+            }
+            run_matched = is_match;
+            run.push(c);
+        }
+        if !run.is_empty() {
+            let style = if run_matched {
+                base.patch(data.match_style)
             } else {
-                Style::default()
-            },
-        );
+                base
+            };
+            spans.push(Span::styled(run, style));
+        }
+        if data.detail && !detail.is_empty() {
+            // a signature like `(a: int)` reads best right after the name
+            let sep = if detail.starts_with('(') { "" } else { " " };
+            spans.push(Span::styled(
+                format!("{sep}{}", truncate(&detail, MAX_DETAIL_WIDTH)),
+                data.detail_style,
+            ));
+        }
+        let label = menu::Cell::from(Spans::from(spans));
 
-        menu::Row::new([menu::Cell::from(label), menu::Cell::from(kind)])
+        let icon_style = kind_name
+            .and_then(|name| data.kind_styles.get(name).copied())
+            .unwrap_or_default();
+        let icon = |text: &'static str| match swatch {
+            Some(color) => Span::styled("■", Style::default().fg(color)),
+            None => Span::styled(text, icon_style),
+        };
+        match data.icons {
+            CompletionIcons::NerdFont => {
+                let icon = icon(kind.map_or(" ", |kind| kind.nerd_font));
+                menu::Row::new([menu::Cell::from(icon), label])
+            }
+            CompletionIcons::Letters => {
+                let icon = icon(kind.map_or(" ", |kind| kind.letter));
+                menu::Row::new([menu::Cell::from(icon), label])
+            }
+            CompletionIcons::None => {
+                let kind = match swatch {
+                    Some(color) => Spans::from(vec![
+                        Span::raw("color "),
+                        Span::styled("■", Style::default().fg(color)),
+                    ]),
+                    None => Spans::from(raw_kind),
+                };
+                menu::Row::new([label, menu::Cell::from(kind)])
+            }
+        }
     }
+}
+
+/// The text accepting `item` inserts (first line only, snippets up to their first tabstop).
+fn insert_text(item: &CompletionItem) -> Cow<'_, str> {
+    let text = match item {
+        CompletionItem::Lsp(LspCompletionItem { item, .. }) => {
+            let text = match &item.text_edit {
+                Some(lsp::CompletionTextEdit::Edit(edit)) => edit.new_text.as_str(),
+                Some(lsp::CompletionTextEdit::InsertAndReplace(edit)) => edit.new_text.as_str(),
+                None => item.insert_text.as_deref().unwrap_or(&item.label),
+            };
+            if item.insert_text_format == Some(lsp::InsertTextFormat::SNIPPET) {
+                text.split('$').next().unwrap_or_default()
+            } else {
+                text
+            }
+        }
+        CompletionItem::Other(core::CompletionItem { label, .. }) => label,
+    };
+    Cow::Borrowed(text.lines().next().unwrap_or_default())
+}
+
+/// What is left of `text` after `typed`, if it starts with it.
+fn ghost_suffix(text: &str, typed: &str) -> Option<String> {
+    let rest = text.strip_prefix(typed)?;
+    (!rest.is_empty()).then(|| rest.to_string())
+}
+
+/// The char indices of `label` matched by `filter`, sorted.
+fn match_indices(label: &str, filter: &str) -> Vec<u32> {
+    if filter.is_empty() {
+        return Vec::new();
+    }
+    let mut matcher = MATCHER.lock();
+    matcher.config = Config::DEFAULT;
+    let pattern = Atom::new(
+        filter,
+        CaseMatching::Ignore,
+        Normalization::Smart,
+        AtomKind::Fuzzy,
+        false,
+    );
+    let mut buf = Vec::new();
+    let mut indices = Vec::new();
+    pattern.indices(Utf32Str::new(label, &mut buf), &mut matcher, &mut indices);
+    indices.sort_unstable();
+    indices.dedup();
+    indices
 }
 
 /// Wraps a Menu.
 pub struct Completion {
     popup: Popup<Menu<CompletionItem>>,
+    /// VS Code-style keys: the first item is always highlighted.
+    vscode_keys: bool,
     #[allow(dead_code)]
     trigger_offset: usize,
     filter: String,
@@ -130,13 +394,17 @@ impl Completion {
     pub const ID: &'static str = "completion";
 
     pub fn new(editor: &Editor, items: Vec<CompletionItem>, trigger_offset: usize) -> Self {
-        let preview_completion_insert = editor.config().preview_completion_insert;
-        let replace_mode = editor.config().completion_replace;
-
-        let dir_style = editor.theme.get("ui.text.directory");
+        let config = editor.config();
+        let vscode_keys = config.completion_menu.keys == CompletionKeys::Vscode;
+        // With VS Code keys, moving the highlight doesn't insert: the ghost text previews it.
+        let preview_completion_insert = config.preview_completion_insert && !vscode_keys;
+        let replace_mode = config.completion_replace;
+        let max_width = config.completion_menu.max_width;
+        drop(config);
 
         // Then create the menu
-        let menu = Menu::new(items, dir_style, move |editor: &mut Editor, item, event| {
+        let data = CompletionRowData::new(editor);
+        let menu = Menu::new(items, data, move |editor: &mut Editor, item, event| {
             let (view, doc) = current!(editor);
 
             macro_rules! language_server {
@@ -290,6 +558,7 @@ impl Completion {
             }
         });
 
+        let menu = menu.vscode_keys(vscode_keys).max_width(Some(max_width));
         let popup = Popup::new(Self::ID, menu)
             .with_scrollbar(false)
             .ignore_escape_key(true);
@@ -307,6 +576,7 @@ impl Completion {
         let fragment = doc.text().slice(start_offset..cursor);
         let mut completion = Self {
             popup,
+            vscode_keys,
             trigger_offset,
             // TODO: expand nucleo api to allow moving straight to a Utf32String here
             // and avoid allocation during matching
@@ -316,6 +586,7 @@ impl Completion {
 
         // need to recompute immediately in case start_offset != trigger_offset
         completion.score(false);
+        completion.after_filter_change();
 
         completion
     }
@@ -422,6 +693,17 @@ impl Completion {
         }
         self.score(c.is_some());
         self.popup.contents_mut().reset_cursor();
+        self.after_filter_change();
+    }
+
+    /// Passes the filter on for highlighting matches, and highlights the first item with VS
+    /// Code keys.
+    fn after_filter_change(&mut self) {
+        let menu = self.popup.contents_mut();
+        menu.data_mut().filter.clone_from(&self.filter);
+        if self.vscode_keys {
+            menu.highlight_first();
+        }
     }
 
     pub fn replace_provider_completions(
@@ -438,10 +720,25 @@ impl Completion {
         self.score(false);
         let menu = self.popup.contents_mut();
         menu.ensure_cursor_in_bounds();
+        self.after_filter_change();
     }
 
     pub fn is_empty(&self) -> bool {
         self.popup.contents().is_empty()
+    }
+
+    /// The rest of the highlighted item (or, when nothing is highlighted, of the best match) after
+    /// what has been typed, to show as ghost text after the cursor. `None` when a highlighted item
+    /// is already inserted into the text (`preview-completion-insert`), or the item doesn't start
+    /// with what was typed.
+    pub fn ghost_text(&self, preview_completion_insert: bool) -> Option<String> {
+        let menu = self.popup.contents();
+        let item = match menu.selection() {
+            Some(item) if self.vscode_keys || !preview_completion_insert => item,
+            Some(_) => return None,
+            None => menu.first()?,
+        };
+        ghost_suffix(&insert_text(item), &self.filter)
     }
 
     pub fn replace_item(
@@ -661,4 +958,69 @@ fn completion_changes(transaction: &Transaction, trigger_offset: usize) -> Vec<C
         .changes_iter()
         .filter(|(start, end, _)| (*start..=*end).contains(&trigger_offset))
         .collect()
+}
+
+#[cfg(test)]
+mod ghost_test {
+    use super::*;
+
+    fn lsp(text: &str, snippet: bool) -> CompletionItem {
+        CompletionItem::Lsp(LspCompletionItem {
+            item: lsp::CompletionItem {
+                label: "label".into(),
+                insert_text: Some(text.into()),
+                insert_text_format: snippet.then_some(lsp::InsertTextFormat::SNIPPET),
+                ..Default::default()
+            },
+            provider: Default::default(),
+            resolved: true,
+            provider_priority: 0,
+        })
+    }
+
+    #[test]
+    fn ghost_text() {
+        let item = lsp("print", false);
+        assert_eq!(
+            ghost_suffix(&insert_text(&item), "pri").as_deref(),
+            Some("nt")
+        );
+        assert_eq!(
+            ghost_suffix(&insert_text(&item), "").as_deref(),
+            Some("print")
+        );
+        // prefix mismatch (fuzzy match) and nothing left
+        assert_eq!(ghost_suffix(&insert_text(&item), "prt"), None);
+        assert_eq!(ghost_suffix(&insert_text(&item), "print"), None);
+        // snippets stop at the first tabstop, multi-line items at the first line
+        let item = lsp("foo($1)$0", true);
+        assert_eq!(
+            ghost_suffix(&insert_text(&item), "f").as_deref(),
+            Some("oo(")
+        );
+        let item = lsp("if x:\n    pass", false);
+        assert_eq!(
+            ghost_suffix(&insert_text(&item), "i").as_deref(),
+            Some("f x:")
+        );
+    }
+
+    #[test]
+    fn kinds() {
+        assert_eq!(find_kind("function").map(|kind| kind.letter), Some("f"));
+        assert_eq!(find_kind("word").map(|kind| kind.letter), Some("w"));
+        assert!(find_kind("nope").is_none());
+        // every LSP kind has an entry
+        for kind in 1..=25 {
+            let kind: lsp::CompletionItemKind = serde_json::from_value(kind.into()).unwrap();
+            let name = lsp_kind_name(kind).unwrap();
+            assert!(find_kind(name).is_some(), "{name}");
+        }
+    }
+
+    #[test]
+    fn matches() {
+        assert_eq!(match_indices("print", "pi"), vec![0, 2]);
+        assert!(match_indices("print", "").is_empty());
+    }
 }

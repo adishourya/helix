@@ -352,6 +352,10 @@ pub struct Config {
     pub scrollbar: bool,
     /// Jupyter notebooks and `# %%` cells.
     pub notebook: NotebookConfig,
+    /// Zen mode: centered text without gutters, statusline or bufferline.
+    pub zen: ZenConfig,
+    /// Look and keys of the completion menu.
+    pub completion_menu: CompletionMenuConfig,
     /// Animate the view when it jumps by more than a line.
     pub smooth_scroll: SmoothScroll,
     /// Maximum number of frames per second for animations and asynchronous redraws.
@@ -440,6 +444,9 @@ pub struct Config {
     )]
     pub jump_label_alphabet: Vec<char>,
     pub enable_diagnostics: bool,
+    /// Show the messages of diagnostics (inline, at the end of lines, or in the corner). When
+    /// false, diagnostics are still underlined and marked in the gutter and scrollbar.
+    pub enable_diagnostics_messages: bool,
     /// Display diagnostic below the line they occur.
     pub inline_diagnostics: InlineDiagnosticsConfig,
     pub end_of_line_diagnostics: DiagnosticFilter,
@@ -664,6 +671,10 @@ pub struct LspConfig {
     pub snippets: bool,
     /// Whether to include declaration in the goto reference query
     pub goto_reference_include_declaration: bool,
+    /// Show the hover popup when the mouse rests on a symbol.
+    pub mouse_hover: bool,
+    /// How long the mouse has to rest before the hover popup shows, in milliseconds.
+    pub mouse_hover_delay: u64,
 }
 
 impl Default for LspConfig {
@@ -680,6 +691,8 @@ impl Default for LspConfig {
             snippets: true,
             goto_reference_include_declaration: true,
             display_color_swatches: true,
+            mouse_hover: true,
+            mouse_hover_delay: 500,
         }
     }
 }
@@ -1081,6 +1094,84 @@ impl Default for AutoReload {
     }
 }
 
+/// Which keys drive the completion menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CompletionKeys {
+    /// Nothing is highlighted until tab/C-n; selecting an item inserts it, enter accepts.
+    Helix,
+    /// The first item is highlighted; tab accepts it, up/down/C-n/C-p move without
+    /// inserting, enter inserts a newline.
+    Vscode,
+}
+
+/// The icons in front of completion items.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CompletionIcons {
+    /// Nerd Font glyphs.
+    NerdFont,
+    /// Single letters, for any font.
+    Letters,
+    /// No icons: the kind is written out after the label.
+    None,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
+pub struct CompletionMenuConfig {
+    /// Defaults to `helix`.
+    pub keys: CompletionKeys,
+    /// Defaults to `letters`.
+    pub icons: CompletionIcons,
+    /// Show the rest of the highlighted (or first) item after the cursor. Defaults to true.
+    pub ghost_text: bool,
+    /// Show the type or signature of items after their label. Defaults to true.
+    pub detail: bool,
+    /// Maximum width of the menu. Defaults to 60.
+    pub max_width: u16,
+}
+
+impl Default for CompletionMenuConfig {
+    fn default() -> Self {
+        Self {
+            keys: CompletionKeys::Helix,
+            icons: CompletionIcons::Letters,
+            ghost_text: true,
+            detail: true,
+            max_width: 60,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
+pub struct ZenConfig {
+    /// Whether zen mode is on. Defaults to false.
+    pub enable: bool,
+    /// Width of the centered text column. Defaults to 100.
+    pub width: u16,
+    /// Dim the lines outside the paragraph of the cursor. Defaults to true.
+    pub dim: bool,
+}
+
+impl Default for ZenConfig {
+    fn default() -> Self {
+        Self {
+            enable: false,
+            width: 100,
+            dim: true,
+        }
+    }
+}
+
+impl ZenConfig {
+    /// The width of the zen text column, if zen mode is on.
+    pub fn view_width(&self) -> Option<u16> {
+        self.enable.then_some(self.width.max(1))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct NotebookConfig {
@@ -1353,6 +1444,8 @@ impl Default for Config {
             breadcrumbs: false,
             scrollbar: false,
             notebook: NotebookConfig::default(),
+            zen: ZenConfig::default(),
+            completion_menu: CompletionMenuConfig::default(),
             smooth_scroll: SmoothScroll::default(),
             fps: 60,
             idle_timeout: Duration::from_millis(250),
@@ -1392,6 +1485,7 @@ impl Default for Config {
             indent_heuristic: IndentationHeuristic::default(),
             jump_label_alphabet: ('a'..='z').collect(),
             enable_diagnostics: true,
+            enable_diagnostics_messages: true,
             inline_diagnostics: InlineDiagnosticsConfig::default(),
             end_of_line_diagnostics: DiagnosticFilter::Enable(Severity::Hint),
             clipboard_provider: ClipboardProvider::default(),
@@ -1728,6 +1822,7 @@ impl Editor {
         let mut view = View::new(doc, config.gutters.clone());
         view.breadcrumbs = config.breadcrumbs;
         view.scrollbar = config.scrollbar;
+        view.zen = config.zen.view_width();
         view
     }
 
@@ -2292,6 +2387,7 @@ impl Editor {
             view.gutters = config.gutters.clone();
             view.breadcrumbs = config.breadcrumbs;
             view.scrollbar = config.scrollbar;
+            view.zen = config.zen.view_width();
             view.ensure_cursor_in_view(doc, config.scrolloff)
         }
     }

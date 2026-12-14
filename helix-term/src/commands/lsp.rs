@@ -5,7 +5,7 @@ use helix_lsp::{
         self, CodeAction, CodeActionKind, CodeActionOrCommand, CodeActionTriggerKind,
         DiagnosticSeverity, NumberOrString,
     },
-    util::{diagnostic_to_lsp_diagnostic, lsp_range_to_range, range_to_lsp_range},
+    util::{diagnostic_to_lsp_diagnostic, lsp_range_to_range, pos_to_lsp_pos, range_to_lsp_range},
     Client, LanguageServerId, OffsetEncoding,
 };
 use tokio_stream::StreamExt;
@@ -1092,6 +1092,44 @@ pub fn signature_help(cx: &mut Context) {
         .trigger_signature_help(SignatureHelpInvoked::Manual, cx.editor)
 }
 
+/// Requests hover information at char `pos` of `doc` from each of its language servers that
+/// support it, as `(server name, hover)`.
+pub fn hover_requests(
+    doc: &Document,
+    pos: usize,
+) -> FuturesUnordered<impl Future<Output = anyhow::Result<(String, Option<lsp::Hover>)>>> {
+    let mut seen_language_servers = HashSet::new();
+    doc.language_servers_with_feature(LanguageServerFeature::Hover)
+        .filter(|ls| seen_language_servers.insert(ls.id()))
+        .map(|language_server| {
+            let server_name = language_server.name().to_string();
+            let pos = pos_to_lsp_pos(doc.text(), pos, language_server.offset_encoding());
+            let request = language_server
+                .text_document_hover(doc.identifier(), pos, None)
+                .unwrap();
+
+            async move { anyhow::Ok((server_name, request.await?)) }
+        })
+        .collect()
+}
+
+/// Waits for all `requests`, keeping the hovers that were found.
+pub async fn collect_hovers(
+    mut requests: FuturesUnordered<
+        impl Future<Output = anyhow::Result<(String, Option<lsp::Hover>)>>,
+    >,
+) -> Vec<(String, lsp::Hover)> {
+    let mut hovers = Vec::new();
+    while let Some(response) = requests.next().await {
+        match response {
+            Ok((server_name, Some(hover))) => hovers.push((server_name, hover)),
+            Ok(_) => (),
+            Err(err) => log::error!("Error requesting hover: {err}"),
+        }
+    }
+    hovers
+}
+
 pub fn hover(cx: &mut Context) {
     use ui::lsp::hover::Hover;
 
@@ -1106,32 +1144,14 @@ pub fn hover(cx: &mut Context) {
         return;
     }
 
-    let mut seen_language_servers = HashSet::new();
-    let mut futures: FuturesUnordered<_> = doc
-        .language_servers_with_feature(LanguageServerFeature::Hover)
-        .filter(|ls| seen_language_servers.insert(ls.id()))
-        .map(|language_server| {
-            let server_name = language_server.name().to_string();
-            // TODO: factor out a doc.position_identifier() that returns lsp::TextDocumentPositionIdentifier
-            let pos = doc.position(view.id, language_server.offset_encoding());
-            let request = language_server
-                .text_document_hover(doc.identifier(), pos, None)
-                .unwrap();
-
-            async move { anyhow::Ok((server_name, request.await?)) }
-        })
-        .collect();
+    let cursor = doc
+        .selection(view.id)
+        .primary()
+        .cursor(doc.text().slice(..));
+    let requests = hover_requests(doc, cursor);
 
     cx.jobs.callback(async move {
-        let mut hovers: Vec<(String, lsp::Hover)> = Vec::new();
-
-        while let Some(response) = futures.next().await {
-            match response {
-                Ok((server_name, Some(hover))) => hovers.push((server_name, hover)),
-                Ok(_) => (),
-                Err(err) => log::error!("Error requesting hover: {err}"),
-            }
-        }
+        let hovers = collect_hovers(requests).await;
 
         let call = move |editor: &mut Editor, compositor: &mut Compositor| {
             if hovers.is_empty() {
