@@ -1100,8 +1100,8 @@ impl Default for AutoReload {
 pub enum CompletionKeys {
     /// Nothing is highlighted until tab/C-n; selecting an item inserts it, enter accepts.
     Helix,
-    /// The first item is highlighted; tab accepts it, up/down/C-n/C-p move without
-    /// inserting, enter inserts a newline.
+    /// The first item is highlighted; enter accepts it, tab/S-tab/up/down/C-n/C-p move
+    /// without inserting.
     Vscode,
 }
 

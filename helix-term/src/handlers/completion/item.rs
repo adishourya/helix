@@ -82,6 +82,14 @@ impl CompletionItem {
             CompletionItem::Other(item) => &item.label,
         }
     }
+
+    /// The server's order among equally good matches (LSP `sortText`, else the label).
+    pub fn sort_text(&self) -> &str {
+        match self {
+            CompletionItem::Lsp(item) => item.item.sort_text.as_deref().unwrap_or(&item.item.label),
+            CompletionItem::Other(item) => &item.label,
+        }
+    }
 }
 
 impl PartialEq<CompletionItem> for LspCompletionItem {

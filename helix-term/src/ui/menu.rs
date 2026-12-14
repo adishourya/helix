@@ -36,8 +36,8 @@ pub struct Menu<T: Item> {
     viewport: (u16, u16),
     recalculate: bool,
     auto_close: bool,
-    /// VS Code-style keys: tab accepts the highlighted option, up/down only move the highlight
-    /// and enter is left to the editor.
+    /// VS Code-style keys: an option is always highlighted, enter accepts it, and
+    /// tab/shift-tab/up/down only move the highlight.
     vscode_keys: bool,
     /// Maximum width of the menu.
     max_width: Option<u16>,
@@ -294,7 +294,7 @@ impl<T: Item + 'static> Component for Menu<T> {
 
         if self.vscode_keys {
             match event {
-                key!(Tab) => {
+                key!(Enter) => {
                     return match self.selection() {
                         Some(selection) => {
                             (self.callback_fn)(cx.editor, Some(selection), MenuEvent::Validate);
@@ -308,13 +308,11 @@ impl<T: Item + 'static> Component for Menu<T> {
                     (self.callback_fn)(cx.editor, self.selection(), MenuEvent::Update);
                     return EventResult::Consumed(None);
                 }
-                key!(Down) | ctrl!('n') => {
+                key!(Tab) | key!(Down) | ctrl!('n') => {
                     self.move_down();
                     (self.callback_fn)(cx.editor, self.selection(), MenuEvent::Update);
                     return EventResult::Consumed(None);
                 }
-                // Enter never accepts: the editor inserts the newline (and closes the menu).
-                key!(Enter) => return EventResult::Ignored(None),
                 _ => (),
             }
         }

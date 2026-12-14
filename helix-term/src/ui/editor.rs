@@ -345,13 +345,12 @@ impl EditorView {
             .try_get_exact("ui.virtual.completion-preview")
             .or_else(|| theme.try_get("ui.virtual.inlay-hint"))
             .unwrap_or_else(|| theme.get("comment"));
-        surface.set_stringn(
-            x,
-            inner.y + pos.row as u16,
-            &ghost,
-            (inner.right() - x) as usize,
-            style,
-        );
+        let y = inner.y + pos.row as u16;
+        let (end, _) = surface.set_stringn(x, y, &ghost, (inner.right() - x) as usize, style);
+        // Clear what follows (e.g. an end-of-line diagnostic), so it doesn't run into the ghost.
+        for x in end..inner.right() {
+            surface[(x, y)].set_symbol(" ");
+        }
     }
 
     /// Like the scrollbar of menus: `fg` colors the thumb, `bg` the track. Diagnostics are
@@ -1836,7 +1835,14 @@ impl Component for EditorView {
                                         consumed = true;
                                         Some(callback)
                                     } else if let EventResult::Consumed(callback) =
-                                        completion.handle_event(&Event::Key(key!(Enter)), &mut cx)
+                                        // Helix keys: typing on accepts a selected item. With
+                                        // VS Code keys only a real enter does.
+                                        if completion.vscode_keys() {
+                                                EventResult::Ignored(None)
+                                            } else {
+                                                completion
+                                                    .handle_event(&Event::Key(key!(Enter)), &mut cx)
+                                            }
                                     {
                                         Some(callback)
                                     } else {

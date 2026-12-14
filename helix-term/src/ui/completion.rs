@@ -638,13 +638,26 @@ impl Completion {
         // The score computation is a heuristic derived from Nucleo internal constants that may
         // move upstream in the future. I want to test this out here to settle on a good number.
         let min_score = (7 + pattern.needle_text().len() as u32 * 14) / 3;
-        matches.sort_unstable_by_key(|&(i, score)| {
+        // Like VS Code: items starting with what was typed come first (`che` ranks
+        // `checked_add` above `unchecked_add`, even when the server preselects the latter),
+        // then the fuzzy score, then the server's order.
+        let typed = self.filter.to_lowercase();
+        let is_prefix = |text: &str| {
+            text.len() >= typed.len()
+                && text
+                    .get(..typed.len())
+                    .is_some_and(|start| start.eq_ignore_ascii_case(&typed))
+        };
+        matches.sort_by_cached_key(|&(i, score)| {
             let option = &options[i as usize];
             (
                 score <= min_score,
+                !is_prefix(option.filter_text()),
+                // Servers preselect e.g. items of the expected type: first among equal matches.
                 Reverse(option.preselect()),
                 option.provider_priority(),
                 Reverse(score),
+                option.sort_text().to_string(),
                 i,
             )
         });
@@ -727,6 +740,11 @@ impl Completion {
         self.popup.contents().is_empty()
     }
 
+    /// Whether the menu uses VS Code keys, where only a real enter accepts.
+    pub fn vscode_keys(&self) -> bool {
+        self.vscode_keys
+    }
+
     /// The rest of the highlighted item (or, when nothing is highlighted, of the best match) after
     /// what has been typed, to show as ghost text after the cursor. `None` when a highlighted item
     /// is already inserted into the text (`preview-completion-insert`), or the item doesn't start
@@ -756,6 +774,16 @@ impl Completion {
 
 impl Component for Completion {
     fn handle_event(&mut self, event: &Event, cx: &mut Context) -> EventResult {
+        // With VS Code keys, enter after a fully typed word is a newline, not a no-op accept.
+        if self.vscode_keys && matches!(event, Event::Key(key) if *key == crate::key!(Enter)) {
+            let menu = self.popup.contents();
+            if menu
+                .selection()
+                .is_some_and(|item| insert_text(item) == self.filter.as_str())
+            {
+                return EventResult::Ignored(None);
+            }
+        }
         self.popup.handle_event(event, cx)
     }
 

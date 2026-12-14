@@ -425,7 +425,7 @@ of item, its label with the typed characters highlighted, and its type or signat
 
 | Key | Description | Default |
 | --- | ----------- | ------- |
-| `keys` | `helix`: nothing is highlighted until <kbd>Tab</kbd>/<kbd>Ctrl-n</kbd>, which insert the item, and typing on accepts it. `vscode`: the first item is highlighted as soon as the menu opens; <kbd>Tab</kbd> accepts it, <kbd>Up</kbd>/<kbd>Down</kbd>/<kbd>Ctrl-p</kbd>/<kbd>Ctrl-n</kbd>/<kbd>Shift-Tab</kbd> move the highlight without inserting, and <kbd>Enter</kbd> inserts a newline | `"helix"` |
+| `keys` | `helix`: nothing is highlighted until <kbd>Tab</kbd>/<kbd>Ctrl-n</kbd>, which insert the item, and typing on accepts it. `vscode`: the first item is highlighted as soon as the menu opens; <kbd>Enter</kbd> accepts it (or inserts a newline if the word is already typed out), and <kbd>Tab</kbd>/<kbd>Shift-Tab</kbd>/<kbd>Down</kbd>/<kbd>Up</kbd>/<kbd>Ctrl-n</kbd>/<kbd>Ctrl-p</kbd> move the highlight without inserting | `"helix"` |
 | `icons` | `nerd-font` (needs a [Nerd Font](https://www.nerdfonts.com)), `letters`, or `none` (the kind is written after the label instead) | `"letters"` |
 | `ghost-text` | Show the rest of the highlighted item (or of the best match) after the cursor, in the style of `ui.virtual.completion-preview`. Only at the end of a line | `true` |
 | `detail` | Show the type or signature of items after their label | `true` |
