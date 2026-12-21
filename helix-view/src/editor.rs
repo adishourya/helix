@@ -14,7 +14,7 @@ use crate::{
     register::Registers,
     scroll_animation::ScrollAnimations,
     theme::{self, Theme},
-    tree::{self, Tree},
+    tree::{self, Dimension, Resize, Tree},
     view::Jump,
     Document, DocumentId, View, ViewId,
 };
@@ -2735,6 +2735,10 @@ impl Editor {
 
     pub fn transpose_view(&mut self) {
         self.tree.transpose();
+    }
+
+    pub fn resize_view(&mut self, resize_type: Resize, dimension: Dimension, count: usize) {
+        self.tree.resize_view(resize_type, dimension, count);
     }
 
     pub fn should_close(&self) -> bool {

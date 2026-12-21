@@ -284,6 +284,10 @@ This layer is similar to Vim keybindings as Kakoune does not support windows.
 | `L`                    | Swap window to the right                             | `swap_view_right` |
 | `ns`, `nCtrl-s`        | New horizontal split with a scratch buffer           | `hsplit_new`      |
 | `nv`, `nCtrl-v`        | New vertical split with a scratch buffer             | `vsplit_new`      |
+| `r`                    | Enter sticky resize mode: `h`/`l` shrink/grow the width, `j`/`k` shrink/grow the height (a count resizes more) | N/A |
+
+Splits can also be resized with the mouse by dragging the gap between side by side splits, or the
+statusline of a split with another split below it.
 
 #### Space mode
 

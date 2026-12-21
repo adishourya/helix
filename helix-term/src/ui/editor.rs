@@ -47,6 +47,8 @@ pub struct EditorView {
     terminal_focused: bool,
     /// The view whose scrollbar is being dragged with the mouse.
     scrollbar_drag: Option<ViewId>,
+    /// The split divider being dragged with the mouse, to resize the splits beside it.
+    divider_drag: Option<helix_view::tree::Divider>,
     /// The word under the mouse that a hover popup is for (or pending for): view, char range.
     mouse_hover_word: Option<(ViewId, ops::Range<usize>)>,
 }
@@ -73,6 +75,7 @@ impl EditorView {
             spinners: ProgressSpinners::default(),
             terminal_focused: true,
             scrollbar_drag: None,
+            divider_drag: None,
             mouse_hover_word: None,
         }
     }
@@ -1565,6 +1568,29 @@ impl EditorView {
                     .map(|coords| (coords, view.id))
             })
         };
+
+        match kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                self.divider_drag = cxt.editor.tree.divider_at(column, row);
+                if self.divider_drag.is_some() {
+                    return EventResult::Consumed(None);
+                }
+            }
+            MouseEventKind::Drag(MouseButton::Left) => {
+                if let Some(divider) = self.divider_drag {
+                    cxt.editor.tree.drag_divider(divider, column, row);
+                    let ids: Vec<_> = cxt.editor.tree.views().map(|(view, _)| view.id).collect();
+                    for id in ids {
+                        cxt.editor.ensure_cursor_in_view(id);
+                    }
+                    return EventResult::Consumed(None);
+                }
+            }
+            MouseEventKind::Up(MouseButton::Left) if self.divider_drag.take().is_some() => {
+                return EventResult::Consumed(None);
+            }
+            _ => {}
+        }
 
         match kind {
             MouseEventKind::Down(MouseButton::Left) => {
