@@ -14,6 +14,7 @@ use helix_stdx::path::home_dir;
 use helix_view::document::{read_to_string, DEFAULT_LANGUAGE_NAME};
 use helix_view::editor::{CloseError, ConfigEvent};
 use helix_view::expansion;
+use helix_view::handlers::BlameEvent;
 use serde_json::Value;
 use ui::completers::{self, Completer};
 
@@ -1591,13 +1592,40 @@ fn reload(cx: &mut compositor::Context, _args: Args, event: PromptEvent) -> anyh
         .map(|_| {
             view.ensure_cursor_in_view(doc, scrolloff);
         })?;
+    let doc_id = doc.id();
     if let Some(path) = doc.path().map(ToOwned::to_owned) {
         cx.editor
             .language_servers
             .file_event_handler
             .file_changed(path);
     }
+    refresh_blame_after_reload(cx.editor, doc_id);
+
     Ok(())
+}
+
+/// Blame the reloaded text again if the blame is shown, and mark the old one as out of date.
+fn refresh_blame_after_reload(editor: &mut Editor, doc_id: DocumentId) {
+    let auto_fetch = editor.config().inline_blame.auto_fetch;
+    let Some(doc) = editor.document(doc_id) else {
+        return;
+    };
+    if doc.should_request_full_file_blame(auto_fetch) {
+        if let Some(path) = doc.path() {
+            helix_event::send_blocking(
+                &editor.handlers.blame,
+                BlameEvent {
+                    path: path.to_path_buf(),
+                    doc_id,
+                    line: None,
+                    trust_full: editor.git_trusted(doc),
+                },
+            );
+        }
+    }
+    if let Some(doc) = editor.document_mut(doc_id) {
+        doc.is_blame_potentially_out_of_date = true;
+    }
 }
 
 fn run_cell(cx: &mut compositor::Context, _args: Args, event: PromptEvent) -> anyhow::Result<()> {
@@ -1747,6 +1775,7 @@ pub(crate) fn reload_document(editor: &mut Editor, doc_id: DocumentId) -> anyhow
             view.ensure_cursor_in_view(doc, scrolloff);
         }
     }
+    refresh_blame_after_reload(editor, doc_id);
 
     Ok(())
 }

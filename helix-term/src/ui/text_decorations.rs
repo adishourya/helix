@@ -10,6 +10,7 @@ pub use diagnostics::InlineDiagnostics;
 pub use notebook::{CellMarkers, CellOutputs};
 pub use rows::{output_row_style, CommentRows};
 
+pub mod blame;
 mod diagnostics;
 mod notebook;
 mod rows;
