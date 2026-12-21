@@ -924,6 +924,10 @@ impl Component for Completion {
         }
 
         markdown_doc.render(doc_area, surface, cx);
+
+        if cx.editor.config().popup.shadow {
+            super::frame::shadow(surface, doc_area, &cx.editor.theme);
+        }
     }
 }
 fn lsp_item_to_transaction(

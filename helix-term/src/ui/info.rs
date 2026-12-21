@@ -34,5 +34,9 @@ impl Component for Info {
         Paragraph::new(&Text::from(self.text.as_str()))
             .style(text_style)
             .render(inner, surface);
+
+        if cx.editor.config().popup.shadow {
+            super::frame::shadow(surface, area, &cx.editor.theme);
+        }
     }
 }

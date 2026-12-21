@@ -901,10 +901,12 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             }))
         });
 
+        let selection_accent = cx.editor.config().popup.selection_accent;
         let mut table = Table::new(options)
             .style(text_style)
             .highlight_style(selected)
-            .highlight_symbol(" > ")
+            // The accent replaces the arrow, see below.
+            .highlight_symbol(if selection_accent { "   " } else { " > " })
             .column_spacing(1)
             .widths(&self.widths);
 
@@ -944,6 +946,27 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             },
             self.truncate_start,
         );
+
+        if selection_accent && snapshot.matched_item_count() > 0 {
+            let theme = &cx.editor.theme;
+            // A bar needs a background: `ui.text.focus` often only has a foreground.
+            let bar = theme
+                .try_get_exact("ui.picker.selected")
+                .unwrap_or_else(|| {
+                    let menu_selected = theme.get("ui.menu.selected");
+                    selected.patch(Style {
+                        bg: menu_selected.bg,
+                        ..Style::default()
+                    })
+                });
+            let row = Rect::new(
+                self.picking_area.x,
+                self.picking_area.y + cursor as u16,
+                self.picking_area.width,
+                1,
+            );
+            super::frame::selection_bar(surface, row, bar, super::frame::accent_color(theme));
+        }
     }
 
     fn render_preview(&mut self, area: Rect, surface: &mut Surface, cx: &mut Context) {
@@ -1249,6 +1272,9 @@ impl<I: 'static + Send + Sync, D: 'static + Send + Sync> Component for Picker<I,
         self.render_picker(picker_area, surface, cx);
         if let Some(preview_area) = preview_area {
             self.render_preview(preview_area, surface, cx);
+        }
+        if cx.editor.config().popup.shadow {
+            super::frame::shadow(surface, area, &cx.editor.theme);
         }
     }
 

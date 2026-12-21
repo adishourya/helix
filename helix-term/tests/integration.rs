@@ -26,6 +26,7 @@ mod test {
     mod notebook;
     #[cfg(unix)]
     mod notebook_kernel;
+    mod popups;
     mod scrollbar;
     mod smooth_scroll;
     mod splits;

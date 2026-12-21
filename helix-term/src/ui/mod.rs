@@ -2,6 +2,7 @@ mod breadcrumbs;
 mod completion;
 mod document;
 pub(crate) mod editor;
+pub mod frame;
 mod info;
 pub mod lsp;
 mod markdown;

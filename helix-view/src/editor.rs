@@ -488,6 +488,8 @@ pub struct Config {
     pub smart_tab: Option<SmartTabConfig>,
     /// Draw border around popups.
     pub popup_border: PopupBorderConfig,
+    /// Look of popups, menus and pickers.
+    pub popup: PopupConfig,
     /// Which indent heuristic to use when a new line is inserted
     #[serde(default)]
     pub indent_heuristic: IndentationHeuristic,
@@ -738,6 +740,26 @@ pub struct SearchConfig {
     /// Highlight every match of the last search on screen until the selection is collapsed
     /// or the document changes. Defaults to true.
     pub highlight_all: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
+pub struct PopupConfig {
+    /// Draw a drop shadow to the right of and below popups, menus, pickers and info boxes.
+    /// Defaults to true.
+    pub shadow: bool,
+    /// Mark the selected row of menus and pickers with a bar across the whole row and an
+    /// accent on its left edge. Defaults to true.
+    pub selection_accent: bool,
+}
+
+impl Default for PopupConfig {
+    fn default() -> Self {
+        Self {
+            shadow: true,
+            selection_accent: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1492,6 +1514,7 @@ impl Default for Config {
             trim_trailing_whitespace: false,
             smart_tab: Some(SmartTabConfig::default()),
             popup_border: PopupBorderConfig::None,
+            popup: PopupConfig::default(),
             indent_heuristic: IndentationHeuristic::default(),
             jump_label_alphabet: ('a'..='z').collect(),
             enable_diagnostics: true,

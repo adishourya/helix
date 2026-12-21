@@ -453,7 +453,17 @@ impl<T: Item + 'static> Component for Menu<T> {
 
         let render_borders = cx.editor.menu_border();
 
-        if !render_borders {
+        if cx.editor.config().popup.selection_accent {
+            if let Some(cursor) = self.cursor {
+                let row = Rect::new(area.x, area.y + (cursor - scroll) as u16, area.width, 1);
+                super::frame::selection_bar(
+                    surface,
+                    row,
+                    selected,
+                    super::frame::accent_color(theme),
+                );
+            }
+        } else if !render_borders {
             if let Some(cursor) = self.cursor {
                 let offset_from_top = cursor - scroll;
                 let left = &mut surface[(area.left(), area.y + offset_from_top as u16)];

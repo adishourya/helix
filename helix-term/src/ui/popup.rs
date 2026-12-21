@@ -384,6 +384,10 @@ impl<T: Component> Component for Popup<T> {
                 }
             }
         }
+
+        if cx.editor.config().popup.shadow {
+            super::frame::shadow(surface, area, &cx.editor.theme);
+        }
     }
 
     fn id(&self) -> Option<&'static str> {

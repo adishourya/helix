@@ -15,6 +15,7 @@
 - [`[editor.smooth-scroll]` Section](#editorsmooth-scroll-section)
 - [`[editor.notebook]` Section](#editornotebook-section)
 - [`[editor.completion-menu]` Section](#editorcompletion-menu-section)
+- [`[editor.popup]` Section](#editorpopup-section)
 - [`[editor.search]` Section](#editorsearch-section)
 - [`[editor.whitespace]` Section](#editorwhitespace-section)
 - [`[editor.indent-guides]` Section](#editorindent-guides-section)
@@ -464,6 +465,16 @@ of item, its label with the typed characters highlighted, and its type or signat
 | `ghost-text` | Show the rest of the highlighted item (or of the best match) after the cursor, in the style of `ui.virtual.completion-preview`. Only at the end of a line | `true` |
 | `detail` | Show the type or signature of items after their label | `true` |
 | `max-width` | Maximum width of the menu | `60` |
+
+### `[editor.popup]` Section
+
+The look of popups (hover, signature help, completion and code actions), pickers and the box
+that lists the keys of a mode.
+
+| Key | Description | Default |
+| --- | ----------- | ------- |
+| `shadow` | Draw a drop shadow to the right of and below them, in the theme's `ui.popup.shadow` style, or otherwise by darkening what is under it | `true` |
+| `selection-accent` | Mark the selected row of menus and pickers with a bar across the whole row and a `▌` at its left edge, in the color of `ui.menu.selected.accent` (otherwise of the primary cursor) | `true` |
 
 ### `[editor.search]` Section
 

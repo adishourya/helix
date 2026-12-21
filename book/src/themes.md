@@ -356,7 +356,9 @@ These scopes are used for theming the editor interface:
 | `ui.bufferline.background`        | Style for bufferline background                                                                |
 | `ui.popup`                        | Documentation popups (e.g. Space + k)                                                          |
 | `ui.popup.info`                   | Prompt for multiple key options                                                                |
+| `ui.popup.shadow`                 | Drop shadow of popups, menus and pickers (see `editor.popup`)                                  |
 | `ui.picker.header`                | Header row area in pickers with multiple columns                                               |
+| `ui.picker.selected`              | Selected row of pickers (otherwise `ui.text.focus` on the background of `ui.menu.selected`)    |
 | `ui.picker.header.column`         | Column names in pickers with multiple columns                                                  |
 | `ui.picker.header.column.active`  | The column name in pickers with multiple columns where the cursor is entering into.            |
 | `ui.window`                       | Borderlines separating splits                                                                  |
@@ -381,6 +383,7 @@ These scopes are used for theming the editor interface:
 | `ui.virtual.fold`                 | Placeholder shown in place of folded text (falls back to `ui.virtual.inlay-hint`)              |
 | `ui.menu`                         | Code and command completion menus                                                              |
 | `ui.menu.selected`                | Selected autocomplete item                                                                     |
+| `ui.menu.selected.accent`         | Foreground: the `▌` mark of the selected row of menus and pickers                              |
 | `ui.menu.scroll`                  | `fg` sets thumb color, `bg` sets track color of scrollbar                                      |
 | `ui.menu.match`                   | Characters of completion labels matching what was typed (falls back to `special`, bold)      |
 | `ui.menu.detail`                  | Type or signature after completion labels (falls back to `comment`)                          |
