@@ -30,6 +30,7 @@ mod test {
     mod popups;
     mod replace;
     mod scrollbar;
+    mod separators;
     mod smooth_scroll;
     mod splits;
     mod sticky_scroll;

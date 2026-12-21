@@ -111,6 +111,17 @@ impl Default for CodeLensConfig {
     }
 }
 
+/// Lines drawn between parts of the editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
+pub struct SeparatorsConfig {
+    /// A line under the bufferline (it takes one row). Style `ui.bufferline.separator`.
+    pub bufferline: bool,
+    /// A line between the gutter and the text (it takes one column). Style
+    /// `ui.gutter.separator`.
+    pub gutter: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
 pub struct StickyScrollConfig {
@@ -445,6 +456,8 @@ pub struct Config {
     /// Pin the first lines of the functions, classes, ... enclosing the top of a view over its
     /// first rows.
     pub sticky_scroll: StickyScrollConfig,
+    /// Lines between the bufferline and the views, and between the gutter and the text.
+    pub separators: SeparatorsConfig,
     /// Actions shown above lines: language servers' code lenses and runnables.
     pub code_lens: CodeLensConfig,
     /// Show a scrollbar on the right of each view. Defaults to false.
@@ -1046,6 +1059,8 @@ pub enum GutterType {
     CodeActionHint,
     /// Code folding indicators (click to fold/unfold)
     Fold,
+    /// A line between the gutter and the text (`editor.separators.gutter` adds it last)
+    Separator,
 }
 
 impl std::str::FromStr for GutterType {
@@ -1059,8 +1074,9 @@ impl std::str::FromStr for GutterType {
             "diff" => Ok(Self::Diff),
             "code-action-hint" => Ok(Self::CodeActionHint),
             "fold" => Ok(Self::Fold),
+            "separator" => Ok(Self::Separator),
             _ => anyhow::bail!(
-                "Gutter type can only be `diagnostics`, `spacer`, `line-numbers`, `diff`, `code-action-hint` or `fold`."
+                "Gutter type can only be `diagnostics`, `spacer`, `line-numbers`, `diff`, `code-action-hint`, `fold` or `separator`."
             ),
         }
     }
@@ -1491,6 +1507,17 @@ impl Default for WordCompletion {
     }
 }
 
+impl Config {
+    /// The gutters of a view: the configured ones, and the separator line if enabled.
+    pub fn view_gutters(&self) -> GutterConfig {
+        let mut gutters = self.gutters.clone();
+        if self.separators.gutter && !gutters.layout.contains(&GutterType::Separator) {
+            gutters.layout.push(GutterType::Separator);
+        }
+        gutters
+    }
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -1519,6 +1546,7 @@ impl Default for Config {
             auto_reload: AutoReload::default(),
             breadcrumbs: false,
             sticky_scroll: StickyScrollConfig::default(),
+            separators: SeparatorsConfig::default(),
             code_lens: CodeLensConfig::default(),
             scrollbar: false,
             notebook: NotebookConfig::default(),
@@ -1903,7 +1931,7 @@ impl Editor {
 
     fn new_view(&self, doc: DocumentId) -> View {
         let config = self.config();
-        let mut view = View::new(doc, config.gutters.clone());
+        let mut view = View::new(doc, config.view_gutters());
         view.breadcrumbs = config.breadcrumbs;
         view.scrollbar = config.scrollbar;
         view
@@ -2468,7 +2496,7 @@ impl Editor {
 
         for (view, _) in self.tree.views_mut() {
             let doc = doc_mut!(self, &view.doc);
-            view.gutters = config.gutters.clone();
+            view.gutters = config.view_gutters();
             view.breadcrumbs = config.breadcrumbs;
             view.scrollbar = config.scrollbar;
             view.ensure_cursor_in_view(doc, config.scrolloff)

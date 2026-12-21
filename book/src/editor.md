@@ -48,7 +48,7 @@
 | `shade-comment-rows` | Give lines that are only a comment a background across the view: `ui.background.comment` in the theme, or a shade of `ui.background` | `true` |
 | `cursorcolumn` | Highlight all columns with a cursor | `false` |
 | `continue-comments` | if helix should automatically add a line comment token if you create a new line inside a comment. | `true` |
-| `gutters` | Gutters to display: Available are `diagnostics` and `diff` and `line-numbers` and `spacer` and `code-action-hint` and `fold`, note that `diagnostics` also includes other features like breakpoints, 1-width padding will be inserted if gutters is non-empty | `["diagnostics", "spacer", "line-numbers", "spacer", "diff"]` |
+| `gutters` | Gutters to display: Available are `diagnostics` and `diff` and `line-numbers` and `spacer` and `code-action-hint` and `fold` and `separator` (a line; `editor.separators.gutter` adds one last), note that `diagnostics` also includes other features like breakpoints, 1-width padding will be inserted if gutters is non-empty | `["diagnostics", "spacer", "line-numbers", "spacer", "diff"]` |
 | `auto-completion` | Enable automatic pop up of auto-completion | `true` |
 | `path-completion` | Enable filepath completion. Show files and directories if an existing path at the cursor was recognized, either absolute or relative to the current opened document or current working directory (if the buffer is not yet saved). Defaults to true. | `true` |
 | `auto-format` | Enable automatic formatting on save[^3] | `true` |
@@ -485,6 +485,17 @@ need a terminal: set `terminal`.
 
 Lenses are asked for when a file opens, when a language server asks for it, and once typing
 pauses after an edit. Their style is `ui.virtual.code-lens`.
+
+### `[editor.separators]` Section
+
+Lines between parts of the editor.
+
+| Key | Description | Default |
+| --- | --- | --- |
+| `bufferline` | A line under the bufferline, when it is shown (takes one row). Style `ui.bufferline.separator` | `false` |
+| `gutter` | A line between the gutter and the text, the whole height of the view (takes one column). Style `ui.gutter.separator` | `false` |
+
+Both fall back to `ui.window`, the style of the borders between splits.
 
 ### `[editor.sticky-scroll]` Section
 

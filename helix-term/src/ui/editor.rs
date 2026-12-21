@@ -306,6 +306,21 @@ impl EditorView {
             trailing_whitespace_exempt_line,
         );
 
+        // The gutter separator runs the whole height, past the end and over virtual rows.
+        if !gutter_overflow {
+            let mut x = inner.x - view.gutter_offset(doc);
+            for gutter in view.gutters() {
+                let width = gutter.width(view, doc) as u16;
+                if *gutter == helix_view::editor::GutterType::Separator {
+                    let style = helix_view::gutter::separator_style(theme, "gutter");
+                    for y in inner.top()..inner.bottom() {
+                        surface.set_string(x, y, helix_view::gutter::SEPARATOR, style);
+                    }
+                }
+                x += width;
+            }
+        }
+
         if config.sticky_scroll.enable {
             sticky::render(
                 editor,
@@ -2262,8 +2277,9 @@ impl Component for EditorView {
 
         // Editor area decreases by 1, to give 1 line of vertical space for bufferline
 
+        let bufferline_separator = use_bufferline && config.separators.bufferline;
         if use_bufferline {
-            editor_area = editor_area.clip_top(1);
+            editor_area = editor_area.clip_top(if bufferline_separator { 2 } else { 1 });
         }
 
         // if the terminal size suddenly changed, we need to trigger a resize
@@ -2275,6 +2291,18 @@ impl Component for EditorView {
 
         if use_bufferline {
             Self::render_bufferline(cx.editor, area.with_height(1), surface);
+        }
+        if bufferline_separator {
+            let style =
+                cx.editor
+                    .theme
+                    .get("ui.background")
+                    .patch(helix_view::gutter::separator_style(
+                        &cx.editor.theme,
+                        "bufferline",
+                    ));
+            let row = area.clip_top(1).with_height(1);
+            surface.set_string(row.x, row.y, &"─".repeat(row.width as usize), style);
         }
 
         for (view, is_focused) in cx.editor.tree.views() {

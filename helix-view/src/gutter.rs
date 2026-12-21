@@ -34,6 +34,7 @@ impl GutterType {
             GutterType::Diff => diff(editor, doc, view, theme, is_focused),
             GutterType::CodeActionHint => code_action_hint(editor, doc, view, theme, is_focused),
             GutterType::Fold => fold(editor, doc, view, theme, is_focused),
+            GutterType::Separator => separator(theme),
         }
     }
 
@@ -45,6 +46,7 @@ impl GutterType {
             GutterType::Diff => 1,
             GutterType::CodeActionHint => 1,
             GutterType::Fold => fold_width(view),
+            GutterType::Separator => 1,
         }
     }
 }
@@ -289,6 +291,27 @@ pub fn padding<'doc>(
     _is_focused: bool,
 ) -> GutterFn<'doc> {
     Box::new(|_line: usize, _selected: bool, _first_visual_line: bool, _out: &mut String| None)
+}
+
+/// The style of the separator lines: `ui.<key>.separator`, else the split borders'.
+pub fn separator_style(theme: &Theme, key: &str) -> Style {
+    theme
+        .try_get(&format!("ui.{key}.separator"))
+        .unwrap_or_else(|| theme.get("ui.window"))
+}
+
+pub const SEPARATOR: &str = "│";
+
+/// A line between the gutter and the text. Rows without a document line (wrapped lines,
+/// virtual lines, past the end) are filled after the text is drawn.
+fn separator<'doc>(theme: &Theme) -> GutterFn<'doc> {
+    let style = separator_style(theme, "gutter");
+    Box::new(
+        move |_line: usize, _selected: bool, _first: bool, out: &mut String| {
+            out.push_str(SEPARATOR);
+            Some(style)
+        },
+    )
 }
 
 pub fn breakpoints<'doc>(
