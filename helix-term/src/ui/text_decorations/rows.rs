@@ -3,7 +3,7 @@
 
 use helix_core::RopeSlice;
 use helix_view::editor::NotebookConfig;
-use helix_view::graphics::{Color, Modifier, Rect};
+use helix_view::graphics::{Color, Rect};
 use helix_view::theme::Style;
 use helix_view::{Document, Theme};
 
@@ -40,20 +40,6 @@ pub fn row_style(theme: &Theme, scope: &str, amount: f32) -> Option<Style> {
         mix(g, target.1),
         mix(b, target.2),
     )))
-}
-
-/// A foreground `amount` of the way from `ui.text` to `ui.background`, for dimmed text. Falls
-/// back to the terminal's dim attribute when the theme has no RGB colors to mix.
-pub fn mixed_fg(theme: &Theme, amount: f32) -> Style {
-    let (Some(Color::Rgb(r, g, b)), Some(Color::Rgb(br, bg, bb))) =
-        (theme.get("ui.text").fg, theme.get("ui.background").bg)
-    else {
-        return Style::default().add_modifier(Modifier::DIM);
-    };
-    let mix = |from: u8, to: u8| {
-        (f32::from(from) + (f32::from(to) - f32::from(from)) * amount).round() as u8
-    };
-    Style::default().fg(Color::Rgb(mix(r, br), mix(g, bg), mix(b, bb)))
 }
 
 /// The style of notebook output rows: `ui.notebook.output.background`, whose foreground (if

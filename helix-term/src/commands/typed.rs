@@ -2399,25 +2399,6 @@ fn set_option(cx: &mut compositor::Context, args: Args, event: PromptEvent) -> a
 /// Toggle boolean config option at runtime. Access nested values by dot
 /// syntax, for example to toggle smart case search, use `:toggle search.smart-
 /// case`.
-fn zen(cx: &mut compositor::Context, _args: Args, event: PromptEvent) -> anyhow::Result<()> {
-    if event != PromptEvent::Validate {
-        return Ok(());
-    }
-    let mut config = cx.editor.config().deref().clone();
-    config.zen.enable = !config.zen.enable;
-    let status = if config.zen.enable {
-        "Zen mode on"
-    } else {
-        "Zen mode off"
-    };
-    cx.editor
-        .config_events
-        .0
-        .send(ConfigEvent::Update(Box::new(config)))?;
-    cx.editor.set_status(status);
-    Ok(())
-}
-
 fn toggle_option(
     cx: &mut compositor::Context,
     args: Args,
@@ -4005,17 +3986,6 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         signature: Signature {
             positionals: (1, None),
             raw_after: Some(1),
-            ..Signature::DEFAULT
-        },
-    },
-    TypableCommand {
-        name: "zen",
-        aliases: &[],
-        doc: "Toggle zen mode: the code centered in a column of `zen.width`, without gutters, statusline or bufferline, and lines outside the cursor's paragraph dimmed.",
-        fun: zen,
-        completer: CommandCompleter::none(),
-        signature: Signature {
-            positionals: (0, Some(0)),
             ..Signature::DEFAULT
         },
     },

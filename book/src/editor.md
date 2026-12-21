@@ -13,7 +13,6 @@
 - [`[editor.auto-reload]` Section](#editorauto-reload-section)
 - [`[editor.smooth-scroll]` Section](#editorsmooth-scroll-section)
 - [`[editor.notebook]` Section](#editornotebook-section)
-- [`[editor.zen]` Section](#editorzen-section)
 - [`[editor.completion-menu]` Section](#editorcompletion-menu-section)
 - [`[editor.search]` Section](#editorsearch-section)
 - [`[editor.whitespace]` Section](#editorwhitespace-section)
@@ -430,19 +429,6 @@ of item, its label with the typed characters highlighted, and its type or signat
 | `ghost-text` | Show the rest of the highlighted item (or of the best match) after the cursor, in the style of `ui.virtual.completion-preview`. Only at the end of a line | `true` |
 | `detail` | Show the type or signature of items after their label | `true` |
 | `max-width` | Maximum width of the menu | `60` |
-
-### `[editor.zen]` Section
-
-Zen mode shows the code in a column centered in each view, without gutters, statusline,
-breadcrumbs or bufferline. Lines keep their indentation. Lines outside the paragraph of the
-cursor (the run of non-blank lines around it) are dimmed. Toggle it with `:zen`, for example
-bound as `space.z = ":zen"`.
-
-| Key | Description | Default |
-| --- | ----------- | ------- |
-| `enable` | Whether zen mode is on | `false` |
-| `width` | Width of the centered text column | `100` |
-| `dim` | Dim lines outside the paragraph of the cursor, in the color of the theme scope `ui.zen.dim` (otherwise a color between the text and the background) | `true` |
 
 ### `[editor.search]` Section
 

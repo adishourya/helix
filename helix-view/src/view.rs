@@ -163,9 +163,6 @@ pub struct View {
     pub breadcrumbs: bool,
     /// Whether a scrollbar takes up the last column.
     pub scrollbar: bool,
-    /// Zen mode: the width of the centered text column. Hides the gutters, header and
-    /// statusline.
-    pub zen: Option<u16>,
     /// A mapping between documents and the last history revision the view was updated at.
     /// Changes between documents and views are synced lazily when switching windows. This
     /// mapping keeps track of the last applied history revision so that only new changes
@@ -204,7 +201,6 @@ impl View {
             gutters,
             breadcrumbs: false,
             scrollbar: false,
-            zen: None,
             doc_revisions: HashMap::new(),
             diagnostics_handler: DiagnosticsHandler::new(),
         }
@@ -228,7 +224,7 @@ impl View {
     /// Number of rows taken up by the header above the text.
     pub fn header_height(&self) -> u16 {
         // Don't take the only row away from tiny views.
-        if self.breadcrumbs && self.zen.is_none() && self.area.height > 2 {
+        if self.breadcrumbs && self.area.height > 2 {
             1
         } else {
             0
@@ -236,23 +232,10 @@ impl View {
     }
 
     /// The area containing the gutters and the text: everything but the header, scrollbar and
-    /// statusline. In zen mode, a column of the zen width centered in the view.
+    /// statusline.
     pub fn text_area(&self) -> Rect {
-        let statusline = if self.zen.is_some() { 0 } else { 1 };
-        let area = self
-            .area
-            .clip_top(self.header_height())
-            .clip_bottom(statusline);
-        let area = area.clip_right(self.scrollbar_area().map_or(0, |bar| bar.width));
-        match self.zen {
-            Some(width) if width < area.width => Rect::new(
-                area.x + (area.width - width) / 2,
-                area.y,
-                width,
-                area.height,
-            ),
-            _ => area,
-        }
+        let area = self.area.clip_top(self.header_height()).clip_bottom(1); // -1 for statusline
+        area.clip_right(self.scrollbar_area().map_or(0, |bar| bar.width))
     }
 
     pub fn inner_width(&self, doc: &Document) -> u16 {
@@ -265,11 +248,7 @@ impl View {
         if !self.scrollbar || self.area.width < 10 {
             return None;
         }
-        let statusline = if self.zen.is_some() { 0 } else { 1 };
-        let area = self
-            .area
-            .clip_top(self.header_height())
-            .clip_bottom(statusline);
+        let area = self.area.clip_top(self.header_height()).clip_bottom(1);
         Some(area.clip_left(area.width - 1))
     }
 
@@ -334,9 +313,6 @@ impl View {
     }
 
     pub fn gutter_offset(&self, doc: &Document) -> u16 {
-        if self.zen.is_some() {
-            return 0;
-        }
         let total_width = self
             .gutters
             .layout
@@ -1410,34 +1386,6 @@ mod tests {
             Arc::new(ArcSwap::new(Arc::new(Config::default()))),
             Arc::new(ArcSwap::from_pointee(syntax::Loader::default())),
         )
-    }
-
-    #[test]
-    fn zen_text_area() {
-        let mut view = View::new(DocumentId::default(), GutterConfig::default());
-        view.area = Rect::new(0, 0, 120, 40);
-        view.breadcrumbs = true;
-        let doc = test_doc("abc\n");
-
-        // Normal: header row, statusline row, gutters.
-        assert_eq!(view.text_area(), Rect::new(0, 1, 120, 38));
-        assert_eq!(view.gutter_offset(&doc), DEFAULT_GUTTER_OFFSET);
-
-        // Zen: centered column, no header, statusline or gutters.
-        view.zen = Some(80);
-        assert_eq!(view.text_area(), Rect::new(20, 0, 80, 40));
-        assert_eq!(view.inner_area(&doc), Rect::new(20, 0, 80, 40));
-        assert_eq!(view.gutter_offset(&doc), 0);
-
-        // The scrollbar is taken from the right edge first.
-        view.scrollbar = true;
-        assert_eq!(view.scrollbar_area(), Some(Rect::new(119, 0, 1, 40)));
-        assert_eq!(view.text_area(), Rect::new(19, 0, 80, 40));
-
-        // Narrower than the zen width: the whole view.
-        view.scrollbar = false;
-        view.area = Rect::new(0, 0, 60, 40);
-        assert_eq!(view.text_area(), Rect::new(0, 0, 60, 40));
     }
 
     #[test]

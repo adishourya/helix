@@ -239,15 +239,6 @@ impl EditorView {
         {
             decorations.add_decoration(outputs);
         }
-        // Last, so the dimmed foreground is patched over everything drawn on the line.
-        if is_focused && config.zen.enable && config.zen.dim {
-            let text = doc.text().slice(..);
-            decorations.add_decoration(text_decorations::ZenDim::new(
-                text,
-                text.char_to_line(primary_cursor),
-                theme,
-            ));
-        }
         // Don't flag the whitespace the user is typing as trailing.
         let trailing_whitespace_exempt_line = (is_focused && editor.mode() == Mode::Insert)
             .then(|| doc.text().char_to_line(primary_cursor));
@@ -291,11 +282,6 @@ impl EditorView {
 
         if let Some(bar) = view.scrollbar_area() {
             Self::render_scrollbar(doc, view, bar, theme, config.enable_diagnostics, surface);
-        }
-
-        // Zen mode has no statusline.
-        if view.zen.is_some() {
-            return;
         }
 
         let statusline_area = view
@@ -1952,12 +1938,11 @@ impl Component for EditorView {
 
         // check if bufferline should be rendered
         use helix_view::editor::BufferLine;
-        let use_bufferline = !config.zen.enable
-            && match config.bufferline {
-                BufferLine::Always => true,
-                BufferLine::Multiple if cx.editor.documents.len() > 1 => true,
-                _ => false,
-            };
+        let use_bufferline = match config.bufferline {
+            BufferLine::Always => true,
+            BufferLine::Multiple if cx.editor.documents.len() > 1 => true,
+            _ => false,
+        };
 
         // -1 for commandline and -1 for bufferline
         // taken from https://github.com/helix-editor/helix/pull/12204/files by nik-rev

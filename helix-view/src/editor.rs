@@ -352,8 +352,6 @@ pub struct Config {
     pub scrollbar: bool,
     /// Jupyter notebooks and `# %%` cells.
     pub notebook: NotebookConfig,
-    /// Zen mode: centered text without gutters, statusline or bufferline.
-    pub zen: ZenConfig,
     /// Look and keys of the completion menu.
     pub completion_menu: CompletionMenuConfig,
     /// Animate the view when it jumps by more than a line.
@@ -1146,34 +1144,6 @@ impl Default for CompletionMenuConfig {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
-pub struct ZenConfig {
-    /// Whether zen mode is on. Defaults to false.
-    pub enable: bool,
-    /// Width of the centered text column. Defaults to 100.
-    pub width: u16,
-    /// Dim the lines outside the paragraph of the cursor. Defaults to true.
-    pub dim: bool,
-}
-
-impl Default for ZenConfig {
-    fn default() -> Self {
-        Self {
-            enable: false,
-            width: 100,
-            dim: true,
-        }
-    }
-}
-
-impl ZenConfig {
-    /// The width of the zen text column, if zen mode is on.
-    pub fn view_width(&self) -> Option<u16> {
-        self.enable.then_some(self.width.max(1))
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct NotebookConfig {
     /// Open `.ipynb` files as `# %%` cells rather than JSON. Defaults to true.
     pub enable: bool,
@@ -1444,7 +1414,6 @@ impl Default for Config {
             breadcrumbs: false,
             scrollbar: false,
             notebook: NotebookConfig::default(),
-            zen: ZenConfig::default(),
             completion_menu: CompletionMenuConfig::default(),
             smooth_scroll: SmoothScroll::default(),
             fps: 60,
@@ -1822,7 +1791,6 @@ impl Editor {
         let mut view = View::new(doc, config.gutters.clone());
         view.breadcrumbs = config.breadcrumbs;
         view.scrollbar = config.scrollbar;
-        view.zen = config.zen.view_width();
         view
     }
 
@@ -2387,7 +2355,6 @@ impl Editor {
             view.gutters = config.gutters.clone();
             view.breadcrumbs = config.breadcrumbs;
             view.scrollbar = config.scrollbar;
-            view.zen = config.zen.view_width();
             view.ensure_cursor_in_view(doc, config.scrolloff)
         }
     }
