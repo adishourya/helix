@@ -438,6 +438,7 @@ Search specific options.
 |--|--|---------|
 | `smart-case` | Enable smart case regex searching (case-insensitive unless pattern contains upper case characters) | `true` |
 | `wrap-around`| Whether the search should wrap after depleting the matches | `true` |
+| `highlight-all` | Highlight every match of the last search on screen, in the style of `ui.highlight.search` (otherwise `ui.selection`), until the selection is collapsed (`;`) or the document changes | `true` |
 
 ### `[editor.whitespace]` Section
 

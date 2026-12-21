@@ -160,6 +160,9 @@ pub struct View {
     pub breadcrumbs: bool,
     /// Whether a scrollbar takes up the last column.
     pub scrollbar: bool,
+    /// The last search and the document version it was made at. Its matches on screen are
+    /// highlighted until the selection is collapsed or the document changes.
+    pub search_highlight: Option<(helix_stdx::rope::Regex, i32)>,
     // HACKS: there should really only be a global diagnostics handler (the
     // non-focused views should just not have different handling for the cursor
     // line). For that we would need accces to editor everywhere (we want to use
@@ -197,6 +200,7 @@ impl View {
             gutters,
             breadcrumbs: false,
             scrollbar: false,
+            search_highlight: None,
             diagnostics_handler: DiagnosticsHandler::new(),
         }
     }

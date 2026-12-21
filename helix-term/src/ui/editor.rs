@@ -166,6 +166,14 @@ impl EditorView {
             overlays.push(overlay);
         }
 
+        if config.search.highlight_all {
+            if let Some(overlay) =
+                Self::search_match_highlights(doc, view, view_offset.anchor, inner.height, theme)
+            {
+                overlays.push(overlay);
+            }
+        }
+
         Self::doc_diagnostics_highlights_into(doc, theme, &mut overlays);
 
         if is_focused {
@@ -655,6 +663,39 @@ impl EditorView {
             highlight,
             ranges: ranges.to_vec(),
         })
+    }
+
+    /// Matches of the view's last search in the rows on screen. Only the visible text is
+    /// searched, so this costs the same on any document size.
+    pub fn search_match_highlights(
+        doc: &Document,
+        view: &View,
+        anchor: usize,
+        height: u16,
+        theme: &Theme,
+    ) -> Option<OverlayHighlights> {
+        use helix_stdx::rope::RopeSliceExt;
+
+        let (regex, version) = view.search_highlight.as_ref()?;
+        if *version != doc.version() {
+            return None;
+        }
+        let highlight = theme
+            .find_highlight_exact("ui.highlight.search")
+            .or_else(|| theme.find_highlight_exact("ui.selection"))?;
+
+        let text = doc.text().slice(..);
+        let row = text.char_to_line(anchor.min(text.len_chars()));
+        let visible = Self::viewport_byte_range(text, row, height);
+        let ranges: Vec<_> = regex
+            .find_iter(text.regex_input_at_bytes(visible))
+            .filter(|mat| !mat.is_empty())
+            .map(|mat| text.byte_to_char(mat.start())..text.byte_to_char(mat.end()))
+            .collect();
+        if ranges.is_empty() {
+            return None;
+        }
+        Some(OverlayHighlights::Homogeneous { highlight, ranges })
     }
 
     pub fn doc_document_link_highlights(

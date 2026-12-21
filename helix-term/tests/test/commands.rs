@@ -1121,3 +1121,41 @@ async fn test_reflow_selections_in_one_paragraph() -> anyhow::Result<()> {
 
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn search_matches_are_highlighted_until_collapse_or_edit() -> anyhow::Result<()> {
+    use helix_term::ui::EditorView;
+    use helix_view::current_ref;
+
+    fn highlighted(app: &Application) -> usize {
+        let (view, doc) = current_ref!(app.editor);
+        let theme = &app.editor.theme;
+        match EditorView::search_match_highlights(doc, view, 0, 40, theme) {
+            Some(helix_core::syntax::OverlayHighlights::Homogeneous { ranges, .. }) => ranges.len(),
+            _ => 0,
+        }
+    }
+
+    let mut app = helpers::AppBuilder::new()
+        .with_input_text("#[o|]#ne foo\ntwo foo\nfoo three\n")
+        .build()?;
+    test_key_sequences(
+        &mut app,
+        vec![
+            (
+                Some("/foo<ret>"),
+                Some(&|app| assert_eq!(3, highlighted(app))),
+            ),
+            (Some("n"), Some(&|app| assert_eq!(3, highlighted(app)))),
+            (Some(";"), Some(&|app| assert_eq!(0, highlighted(app)))),
+            (Some("n"), Some(&|app| assert_eq!(3, highlighted(app)))),
+            // An edit hides the matches, which may no longer be where they were.
+            (
+                Some("ibar<esc>"),
+                Some(&|app| assert_eq!(0, highlighted(app))),
+            ),
+        ],
+        false,
+    )
+    .await
+}

@@ -2285,6 +2285,7 @@ fn search_impl(
     let (view, doc) = current!(editor);
     let text = doc.text().slice(..);
     let selection = doc.selection(view.id);
+    view.search_highlight = Some((regex.clone(), doc.version()));
 
     // Get the right side of the primary block cursor for forward search, or the
     // grapheme before the start of the selection for reverse search.
@@ -3111,6 +3112,7 @@ fn collapse_selection(cx: &mut Context) {
         Range::new(pos, pos)
     });
     doc.set_selection(view.id, selection);
+    view.search_highlight = None;
 }
 
 fn flip_selections(cx: &mut Context) {
