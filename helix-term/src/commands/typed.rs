@@ -388,6 +388,17 @@ fn write_impl(
     let doc_id = doc.id();
     let view_id = view.id;
 
+    // A search & replace buffer writes its lines back to their files.
+    if path.is_none()
+        && matches!(
+            doc.role,
+            Some(helix_view::document::BufferRole::SearchResults(_))
+        )
+    {
+        doc.append_changes_to_history(view);
+        return super::replace::write_back(cx.editor, doc_id);
+    }
+
     if doc.trim_trailing_whitespace() {
         trim_trailing_whitespace(doc, view_id);
     }
@@ -858,6 +869,22 @@ pub fn write_all_impl(
 ) -> anyhow::Result<()> {
     let mut errors: Vec<&'static str> = Vec::new();
     let config = cx.editor.config();
+    // Search & replace buffers write their lines back first.
+    let results: Vec<_> = cx
+        .editor
+        .documents()
+        .filter(|doc| {
+            doc.is_modified()
+                && matches!(
+                    doc.role,
+                    Some(helix_view::document::BufferRole::SearchResults(_))
+                )
+        })
+        .map(|doc| doc.id())
+        .collect();
+    for doc_id in results {
+        super::replace::write_back(cx.editor, doc_id)?;
+    }
     let saves: Vec<_> = cx
         .editor
         .documents

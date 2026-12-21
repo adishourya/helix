@@ -251,6 +251,8 @@ pub struct Document {
     /// Code lenses (LSP ones and runnables), sorted by position.
     pub code_lenses: Vec<crate::code_lens::CodeLens>,
     pub code_lens_controller: TaskController,
+    /// What helix made this (scratch) buffer for, if it did.
+    pub role: Option<BufferRole>,
 
     /// When fetching blame on-demand, if this field is `true` we request the blame for this document again
     pub is_blame_potentially_out_of_date: bool,
@@ -258,6 +260,24 @@ pub struct Document {
     // of storing a copy on every doc. Then we can remove the surrounding `Arc` and use the
     // `ArcSwap` directly.
     syn_loader: Arc<ArcSwap<syntax::Loader>>,
+}
+
+/// The buffers helix makes for its own output.
+#[derive(Debug)]
+pub enum BufferRole {
+    /// The output of the commands code lenses run, with the task running the last one.
+    Run(TaskController),
+    /// The results of a search & replace, which `:w` writes back.
+    SearchResults(SearchResults),
+}
+
+/// The lines a search & replace buffer was made from.
+#[derive(Debug, Default)]
+pub struct SearchResults {
+    /// The files, by the path shown in their header.
+    pub files: HashMap<String, PathBuf>,
+    /// The lines (0-based) as found, by file.
+    pub lines: HashMap<(PathBuf, usize), String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -862,6 +882,7 @@ impl Document {
             document_link_controller: TaskController::new(),
             code_lenses: Vec::new(),
             code_lens_controller: TaskController::new(),
+            role: None,
         }
     }
 

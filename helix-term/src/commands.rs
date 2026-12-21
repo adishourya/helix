@@ -2,6 +2,7 @@ pub(crate) mod code_lens;
 pub(crate) mod dap;
 pub(crate) mod lsp;
 pub(crate) mod notebook;
+pub mod replace;
 pub(crate) mod syntax;
 pub(crate) mod typed;
 
@@ -468,6 +469,7 @@ impl MappableCommand {
         goto_last_change, "Goto last change",
         preview_hunk, "Preview change under cursor against diff base",
         code_lens, "Run the code lens of the line (run, test, references, ...)",
+        global_replace, "Search & replace in workspace folder: edit the matching lines, :w writes them back",
         stage_hunk, "Stage the changes under the selections in git",
         unstage_hunk, "Unstage the changes under the selections in git",
         revert_hunk, "Revert the changes under the selections to the diff base",
@@ -4494,6 +4496,10 @@ fn change_index(cx: &mut Context, action: IndexAction) {
         [(_, lines, _)] => format!("{verb} lines {}-{}", lines.start + 1, lines.end),
         _ => format!("{verb} {done} changes"),
     });
+}
+
+fn global_replace(cx: &mut Context) {
+    replace::global_replace(cx);
 }
 
 fn code_lens(cx: &mut Context) {

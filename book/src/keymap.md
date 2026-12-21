@@ -336,11 +336,29 @@ This layer is a kludge of mappings, mostly pickers.
 | `Y`     | Yank main selection to clipboard                                        | `yank_main_selection_to_clipboard`         |
 | `R`     | Replace selections by clipboard contents                                | `replace_selections_with_clipboard`        |
 | `/`     | Global search in workspace folder                                       | `global_search`                            |
+| `x`     | [Search & replace](#search--replace) in workspace folder                | `global_replace`                           |
 | `?`     | Open command palette                                                    | `command_palette`                          |
 | `B`     | Show blame for the current line                                         | `blame_line`                             |
 | `l`     | Run the [code lens](./editor.md#editorcode-lens-section) of the line (▶ Run, tests, references) | `code_lens` |
 
 > 💡 Global search displays results in a fuzzy picker, use `Space + '` to bring it back up after opening a file.
+
+##### Search & replace
+
+`Space` `x` asks for a regex and opens a buffer with the matching lines of the workspace (the
+same files as `Space` `/`, open buffers as they are), one section per file:
+
+```text
+── src/shapes.py ──
+   12: def total_area(shapes):
+   40:     return total_area(self.children)
+```
+
+Edit the lines in it, with any command: `%` `s` `total_area` `Enter` `c` `area_sum` `Esc` renames on
+every line. `:w` writes the changed lines back to their files, through their buffers (so `u`
+undoes it there and language servers see it), and saves them; a file with unsaved changes of
+its own is changed but not saved. A line whose file line changed since the search is skipped.
+Deleting a line from the buffer leaves it as it is.
 
 ##### Version control mode
 

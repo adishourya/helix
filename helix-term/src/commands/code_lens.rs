@@ -1,7 +1,6 @@
 //! Running code lenses: `space l`, or a click on one.
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::time::Instant;
 
 use helix_core::{Selection, Transaction};
@@ -9,6 +8,7 @@ use helix_event::{cancelable_future, TaskController};
 use helix_lsp::{lsp, LanguageServerId};
 use helix_view::{
     code_lens::{CodeLens, CodeLensAction},
+    document::BufferRole,
     editor::Action,
     DocumentId, Editor,
 };
@@ -170,9 +170,6 @@ fn shell_word(text: &str) -> String {
     }
 }
 
-/// The `[run]` buffer and the task running its command.
-static RUN: Mutex<Option<(DocumentId, TaskController)>> = Mutex::new(None);
-
 /// Runs a shell command: in the terminal of `editor.code-lens.terminal`, or in the `[run]`
 /// buffer, in a split below, where its output streams in. A new run stops the one before.
 pub fn run_shell(editor: &mut Editor, command: String, cwd: &Path) {
@@ -202,28 +199,32 @@ pub fn run_shell(editor: &mut Editor, command: String, cwd: &Path) {
     }
 
     let source_view = editor.tree.focus;
-    let mut run = RUN.lock().unwrap();
-    let doc_id = match run.as_ref().map(|(doc, _)| *doc) {
-        Some(doc) if editor.documents.contains_key(&doc) => {
+    let existing = editor
+        .documents()
+        .find(|doc| matches!(doc.role, Some(BufferRole::Run(_))))
+        .map(|doc| doc.id());
+    let doc_id = match existing {
+        Some(doc) => {
             if !editor.tree.views().any(|(view, _)| view.doc == doc) {
                 editor.switch(doc, Action::HorizontalSplit);
             }
             doc
         }
-        _ => editor.new_file(Action::HorizontalSplit),
+        None => {
+            let doc = editor.new_file(Action::HorizontalSplit);
+            doc_mut!(editor, &doc).role = Some(BufferRole::Run(TaskController::new()));
+            doc
+        }
     };
     editor.focus(source_view);
     let header = format!("$ {command}\n\n");
     replace_text(editor, doc_id, &header);
 
-    let controller = match run.take() {
-        Some((doc, controller)) if doc == doc_id => controller,
-        _ => TaskController::new(),
+    // Stops the previous run (dropping its child kills it).
+    let Some(BufferRole::Run(controller)) = &mut doc_mut!(editor, &doc_id).role else {
+        return;
     };
-    let mut controller = controller;
     let cancel = controller.restart();
-    *run = Some((doc_id, controller));
-    drop(run);
 
     let mut child = match tokio::process::Command::new(&shell[0])
         .args(&shell[1..])

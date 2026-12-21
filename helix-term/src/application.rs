@@ -674,6 +674,16 @@ impl Application {
 
         self.editor
             .set_doc_path(doc_save_event.doc_id, &doc_save_event.path);
+        if let Some((docs, _)) = &mut self.editor.status_after_saves {
+            if let Some(i) = docs.iter().position(|&id| id == doc_save_event.doc_id) {
+                docs.remove(i);
+                if docs.is_empty() {
+                    let (_, status) = self.editor.status_after_saves.take().unwrap();
+                    self.editor.set_status(status);
+                }
+                return;
+            }
+        }
         // TODO: fix being overwritten by lsp
         self.editor.set_status(format!(
             "'{}' written, {lines}L {size}",

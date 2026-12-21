@@ -159,6 +159,7 @@
 | `goto_last_change` | Goto last change | normal: `` ]G ``, select: `` ]G `` |
 | `preview_hunk` | Preview change under cursor against diff base | normal: `` <space>H ``, `` <space>vH ``, `` <space>vp ``, select: `` <space>H ``, `` <space>vH ``, `` <space>vp `` |
 | `code_lens` | Run the code lens of the line (run, test, references, ...) | normal: `` <space>l ``, select: `` <space>l `` |
+| `global_replace` | Search & replace in workspace folder: edit the matching lines, :w writes them back | normal: `` <space>x ``, select: `` <space>x `` |
 | `stage_hunk` | Stage the changes under the selections in git | normal: `` <space>vs ``, select: `` <space>vs `` |
 | `unstage_hunk` | Unstage the changes under the selections in git | normal: `` <space>vu ``, select: `` <space>vu `` |
 | `revert_hunk` | Revert the changes under the selections to the diff base | normal: `` <space>vr ``, select: `` <space>vr `` |

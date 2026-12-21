@@ -299,6 +299,7 @@ pub fn default() -> HashMap<Mode, KeyTrie> {
             "P" => paste_clipboard_before,
             "R" => replace_selections_with_clipboard,
             "/" => global_search,
+            "x" => global_replace,
             "k" => hover,
             "H" => preview_hunk,
             "l" => code_lens,
