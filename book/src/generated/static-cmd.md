@@ -276,6 +276,7 @@
 | `unfold` | Unfold code block at cursor | normal: `` Zo ``, `` zo ``, select: `` Zo ``, `` zo `` |
 | `fold_all` | Fold all code blocks | normal: `` ZM ``, `` zM ``, select: `` ZM ``, `` zM `` |
 | `unfold_all` | Unfold all code blocks | normal: `` ZR ``, `` zR ``, select: `` ZR ``, `` zR `` |
+| `toggle_cell_outputs` | Fold or unfold the outputs of the notebook cell | normal: `` ZO ``, `` zO ``, select: `` ZO ``, `` zO `` |
 | `scroll_up` | Scroll view up | normal: `` Zk ``, `` zk ``, `` Z<up> ``, `` z<up> ``, select: `` Zk ``, `` zk ``, `` Z<up> ``, `` z<up> `` |
 | `scroll_down` | Scroll view down | normal: `` Zj ``, `` zj ``, `` Z<down> ``, `` z<down> ``, select: `` Zj ``, `` zj ``, `` Z<down> ``, `` z<down> `` |
 | `match_brackets` | Goto matching bracket | normal: `` mm ``, select: `` mm `` |

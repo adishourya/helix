@@ -484,3 +484,125 @@ async fn folded_cells_keep_their_outputs() -> anyhow::Result<()> {
     )
     .await
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn za_on_a_cell_marker_folds_the_cell_code() -> anyhow::Result<()> {
+    let file = notebook_file(SAMPLE)?;
+    let mut app = app(&file)?;
+    test_key_sequence(
+        &mut app,
+        // The marker of the `print` cell.
+        Some("/print\\('hi'\\)<ret>kza"),
+        Some(&|app| {
+            let screen = screen_lines(app);
+            let marker = screen
+                .iter()
+                .position(|line| line.contains("[2]"))
+                .expect("the marker is shown");
+            assert!(screen[marker].contains('⋯'), "{screen:#?}");
+            assert!(
+                !screen.iter().any(|line| line.contains("print(")),
+                "{screen:#?}"
+            );
+            // The outputs stay.
+            assert_eq!("       │ hi", screen[marker + 1], "{screen:#?}");
+            assert_eq!("       │ there", screen[marker + 2], "{screen:#?}");
+        }),
+        false,
+    )
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn zo_folds_cell_outputs_into_one_line_and_saves_it() -> anyhow::Result<()> {
+    fn hidden_in_saved_file(file: &tempfile::NamedTempFile) -> serde_json::Value {
+        let json = saved_json(file);
+        let cell = json["cells"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|cell| cell["source"][0] == "print('hi')\n")
+            .unwrap()
+            .clone();
+        cell["metadata"]["jupyter"]["outputs_hidden"].clone()
+    }
+
+    let file = notebook_file(SAMPLE)?;
+    let mut app = app(&file)?;
+    test_key_sequences(
+        &mut app,
+        vec![
+            (
+                Some("/print\\('hi'\\)<ret>zO"),
+                Some(&|app| {
+                    let screen = screen_lines(app);
+                    assert_eq!(
+                        vec!["print('there')", "│ ⋯ 2 lines of output folded", ""],
+                        rows_after(&screen, "print('hi')"),
+                        "{screen:#?}"
+                    );
+                }),
+            ),
+            (
+                Some(":w<ret>"),
+                Some(&|_| assert_eq!(serde_json::json!(true), hidden_in_saved_file(&file))),
+            ),
+            // Unfolding gives back the file as it was.
+            (
+                Some("zO:w<ret>"),
+                Some(&|_| assert_eq!(SAMPLE, std::fs::read_to_string(file.path()).unwrap())),
+            ),
+        ],
+        false,
+    )
+    .await?;
+
+    // A notebook saved with hidden outputs opens with them hidden.
+    let mut json: serde_json::Value = serde_json::from_str(SAMPLE)?;
+    for cell in json["cells"].as_array_mut().unwrap() {
+        if cell["source"][0] == "print('hi')\n" {
+            cell["metadata"]["jupyter"] = serde_json::json!({ "outputs_hidden": true });
+        }
+    }
+    let file = notebook_file(&serde_json::to_string(&json)?)?;
+    let reopened = self::app(&file)?;
+    let doc = helix_view::doc!(reopened.editor);
+    let notebook = doc.notebook.as_ref().unwrap();
+    assert_eq!(
+        1,
+        notebook
+            .cells()
+            .iter()
+            .filter(|cell| cell.outputs_hidden())
+            .count()
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn zm_folds_every_cell() -> anyhow::Result<()> {
+    let file = notebook_file(SAMPLE)?;
+    let mut app = app(&file)?;
+    test_key_sequence(
+        &mut app,
+        Some("zM"),
+        Some(&|app| {
+            let screen = screen_lines(app);
+            for code in ["import numpy", "print('hi')", "1/0", "plot()"] {
+                assert!(
+                    !screen.iter().any(|line| line.contains(code)),
+                    "{code}: {screen:#?}"
+                );
+            }
+            // Outputs are kept.
+            assert!(
+                screen
+                    .iter()
+                    .any(|line| line.contains("│ array([0, 1, 2])")),
+                "{screen:#?}"
+            );
+        }),
+        false,
+    )
+    .await
+}

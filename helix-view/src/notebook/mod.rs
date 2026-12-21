@@ -101,6 +101,30 @@ pub fn parse_marker(line: RopeSlice) -> Option<CellKind> {
     })
 }
 
+/// The fold of the code of the cell whose `# %%` marker is on `line`: from the marker (which
+/// stays visible) to the cell's last non-blank line, so the blank line separating it from the
+/// next cell stays. `None` if `line` is not a marker or the cell is empty.
+pub fn cell_fold_range(text: RopeSlice, line: usize) -> Option<std::ops::Range<usize>> {
+    if line >= text.len_lines() || parse_marker(text.line(line)).is_none() {
+        return None;
+    }
+    let next_marker = (line + 1..text.len_lines())
+        .find(|&l| parse_marker(text.line(l)).is_some())
+        .unwrap_or(text.len_lines());
+    let last = (line + 1..next_marker)
+        .rev()
+        .find(|&l| text.line(l).chars().any(|c| !c.is_whitespace()))?;
+    helix_core::fold::fold_range_for_lines(text, line, last)
+}
+
+/// The folds of all cells of `text` with code, see [`cell_fold_range`].
+pub fn all_cell_fold_ranges(text: RopeSlice) -> Vec<std::ops::Range<usize>> {
+    cell_ranges(text)
+        .iter()
+        .filter_map(|range| cell_fold_range(text, range.marker_line?))
+        .collect()
+}
+
 /// Lines of `text`, without line endings. A final line ending doesn't start another line.
 fn lines(text: RopeSlice<'_>) -> impl Iterator<Item = RopeSlice<'_>> {
     let len = text.len_lines();
@@ -269,6 +293,40 @@ impl Cell {
             }
         }
         self.outputs.push(output);
+    }
+
+    /// Whether the outputs are folded into one line: JupyterLab's
+    /// `metadata.jupyter.outputs_hidden`, so it is kept in the `.ipynb` file.
+    pub fn outputs_hidden(&self) -> bool {
+        self.extra
+            .get("metadata")
+            .and_then(|metadata| metadata.pointer("/jupyter/outputs_hidden"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    }
+
+    pub fn set_outputs_hidden(&mut self, hidden: bool) {
+        let metadata = self
+            .extra
+            .entry("metadata")
+            .or_insert_with(|| Map::new().into());
+        let Some(metadata) = metadata.as_object_mut() else {
+            return;
+        };
+        if hidden {
+            let jupyter = metadata
+                .entry("jupyter")
+                .or_insert_with(|| Map::new().into());
+            if let Some(jupyter) = jupyter.as_object_mut() {
+                jupyter.insert("outputs_hidden".into(), true.into());
+            }
+        } else if let Some(jupyter) = metadata.get_mut("jupyter").and_then(Value::as_object_mut) {
+            jupyter.remove("outputs_hidden");
+            // Leave the file as it was before the outputs were hidden.
+            if jupyter.is_empty() {
+                metadata.remove("jupyter");
+            }
+        }
     }
 
     /// Removes the outputs and the execution count.
@@ -455,9 +513,12 @@ impl Notebook {
             .enumerate()
             .filter(|(_, (cell, _))| cell.kind == CellKind::Code && !cell.outputs.is_empty())
             .filter_map(|(i, (cell, range))| {
-                let blocks = output::blocks(&cell.outputs, options);
+                let mut blocks = output::blocks(&cell.outputs, options);
                 if blocks.is_empty() {
                     return None;
+                }
+                if cell.outputs_hidden() {
+                    blocks = vec![output::folded(&blocks)];
                 }
                 // Below the last non-blank line, so the blank line separating cells stays
                 // between the outputs and the next cell.

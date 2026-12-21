@@ -584,6 +584,7 @@ impl MappableCommand {
         unfold, "Unfold code block at cursor",
         fold_all, "Fold all code blocks",
         unfold_all, "Unfold all code blocks",
+        toggle_cell_outputs, "Fold or unfold the outputs of the notebook cell",
         scroll_up, "Scroll view up",
         scroll_down, "Scroll view down",
         match_brackets, "Goto matching bracket",
@@ -6319,23 +6320,30 @@ fn cursor_lines(doc: &Document, view_id: ViewId) -> Vec<usize> {
 }
 
 /// Folds the innermost foldable region around `line` (or the line itself if it is a header).
+/// On a `# %%` cell marker that's the cell's code, and in a cell outside any code block the
+/// cell.
 fn foldable_range_at_line(doc: &Document, line: usize) -> Option<std::ops::Range<usize>> {
-    helix_core::fold::enclosing_foldable_range(
-        doc.text().slice(..),
-        doc.syntax(),
-        line,
-        doc.tab_width(),
+    let text = doc.text().slice(..);
+    if let Some(range) = helix_view::notebook::cell_fold_range(text, line) {
+        return Some(range);
+    }
+    helix_core::fold::enclosing_foldable_range(text, doc.syntax(), line, doc.tab_width()).or_else(
+        || {
+            let marker = (0..=line)
+                .rev()
+                .find(|&l| helix_view::notebook::parse_marker(text.line(l)).is_some())?;
+            helix_view::notebook::cell_fold_range(text, marker)
+                .filter(|range| text.char_to_line(range.end) >= line)
+        },
     )
 }
 
 pub(crate) fn toggle_fold_at_line(doc: &mut Document, view_id: ViewId, line: usize) {
     if !doc.remove_folds_on_line(view_id, line) {
-        if let Some(range) = helix_core::fold::foldable_range(
-            doc.text().slice(..),
-            doc.syntax(),
-            line,
-            doc.tab_width(),
-        ) {
+        let text = doc.text().slice(..);
+        if let Some(range) = helix_view::notebook::cell_fold_range(text, line)
+            .or_else(|| helix_core::fold::foldable_range(text, doc.syntax(), line, doc.tab_width()))
+        {
             doc.add_folds(view_id, [range]);
         }
     }
@@ -6395,9 +6403,42 @@ fn unfold(cx: &mut Context) {
 
 fn fold_all(cx: &mut Context) {
     let (view, doc) = current!(cx.editor);
-    let folds =
-        helix_core::fold::all_foldable_ranges(doc.text().slice(..), doc.syntax(), doc.tab_width());
+    let text = doc.text().slice(..);
+    let mut folds = helix_core::fold::all_foldable_ranges(text, doc.syntax(), doc.tab_width());
+    if doc.notebook.is_some() {
+        folds.extend(helix_view::notebook::all_cell_fold_ranges(text));
+    }
     doc.add_folds(view.id, folds);
+}
+
+/// Folds the outputs of the notebook cells under the cursors into one line, or unfolds them.
+fn toggle_cell_outputs(cx: &mut Context) {
+    let (view, doc) = current!(cx.editor);
+    let lines = cursor_lines(doc, view.id);
+    let text = doc.text().slice(..);
+    let Some(notebook) = doc.notebook.as_ref() else {
+        cx.editor.set_status("Not a notebook");
+        return;
+    };
+    let mut cells: Vec<usize> = lines
+        .into_iter()
+        .filter_map(|line| notebook.cell_at_line(text, line))
+        .filter(|&i| !notebook.cells()[i].outputs.is_empty())
+        .collect();
+    cells.dedup();
+    let notebook = doc.notebook.as_mut().expect("checked above");
+    if cells.is_empty() {
+        cx.editor.set_status("No outputs at cursor");
+        return;
+    }
+    // Fold all of them unless all are folded already.
+    let hide = !cells.iter().all(|&i| notebook.cells()[i].outputs_hidden());
+    for i in cells {
+        notebook.cells_mut()[i].set_outputs_hidden(hide);
+    }
+    if notebook.kind == helix_view::notebook::NotebookKind::Ipynb {
+        doc.outputs_modified = true;
+    }
 }
 
 fn unfold_all(cx: &mut Context) {

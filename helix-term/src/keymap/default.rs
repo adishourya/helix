@@ -331,6 +331,7 @@ pub fn default() -> HashMap<Mode, KeyTrie> {
             "o" => unfold,
             "M" => fold_all,
             "R" => unfold_all,
+            "O" => toggle_cell_outputs,
         },
         "Z" => { "View" sticky=true
             "z" | "c" => align_view_center,
@@ -354,6 +355,7 @@ pub fn default() -> HashMap<Mode, KeyTrie> {
             "o" => unfold,
             "M" => fold_all,
             "R" => unfold_all,
+            "O" => toggle_cell_outputs,
         },
 
         "\"" => select_register,

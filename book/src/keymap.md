@@ -211,6 +211,11 @@ useful when you're simply looking over text and not actively editing it.
 | `o`                  | Unfold the code block at the cursor                       | `unfold`                |
 | `M`                  | Fold all code blocks                                      | `fold_all`              |
 | `R`                  | Unfold all code blocks                                    | `unfold_all`            |
+| `O`                  | Fold or unfold the outputs of the notebook cell           | `toggle_cell_outputs`   |
+
+In notebooks and `# %%` scripts, `za`/`zf` on a `# %%` line fold the code of that cell (its
+outputs stay visible), and `zM` folds every cell. `zO` folds the outputs of the cell into one
+line; in `.ipynb` files this is saved as JupyterLab's `outputs_hidden`.
 
 #### Goto mode
 

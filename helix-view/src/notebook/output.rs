@@ -39,6 +39,23 @@ impl Block {
     }
 }
 
+/// The one line shown in place of the folded outputs `blocks`.
+pub fn folded(blocks: &[Block]) -> Block {
+    let rows: usize = blocks.iter().map(Block::height).sum();
+    let images = blocks.iter().filter(|block| block.image.is_some()).count();
+    let what = match (rows, images) {
+        (_, 0) => format!("{rows} line{}", if rows == 1 { "" } else { "s" }),
+        (_, 1) if blocks.len() == 1 => "an image".to_string(),
+        _ => format!("{} outputs", blocks.len()),
+    };
+    let kind = if blocks.iter().any(|block| block.kind == OutputKind::Error) {
+        OutputKind::Error
+    } else {
+        OutputKind::Text
+    };
+    Block::text(kind, vec![format!("⋯ {what} of output folded")])
+}
+
 /// A PNG to show in `cols` × `rows` cells.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Image {
