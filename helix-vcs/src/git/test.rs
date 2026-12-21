@@ -186,3 +186,90 @@ fn state_watcher_detects_commits_and_checkouts() {
     exec_git_cmd(&["checkout", "-b", "other"], temp_git.path());
     assert!(watcher.changed());
 }
+
+fn git_output(args: &[&str], repo: &Path) -> String {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(args)
+        .env_remove("GIT_DIR")
+        .output()
+        .expect("git runs");
+    assert!(output.status.success(), "git {args:?} failed: {output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[test]
+fn stage_and_unstage_hunks() {
+    use super::stage::{hunk_state, replace_in_index, HunkState};
+
+    let temp_git = empty_git_repo();
+    let file = temp_git.path().join("file.txt");
+    File::create(&file)
+        .unwrap()
+        .write_all(b"one\ntwo\nthree\nfour\nfive\n")
+        .unwrap();
+    create_commit(temp_git.path(), true);
+    let file = gix::path::realpath(&file).unwrap();
+
+    // The buffer changed `two` and `five` (two hunks); stage only the first.
+    std::fs::write(&file, b"one\nTWO\nthree\nfour\nFIVE\n").unwrap();
+    assert_eq!(
+        hunk_state(&file, true, 1..2, b"TWO\n").unwrap(),
+        HunkState::Unstaged
+    );
+    replace_in_index(&file, true, 1..2, b"TWO\n").unwrap();
+    assert_eq!(
+        hunk_state(&file, true, 1..2, b"TWO\n").unwrap(),
+        HunkState::Staged
+    );
+    assert_eq!(
+        hunk_state(&file, true, 4..5, b"FIVE\n").unwrap(),
+        HunkState::Unstaged
+    );
+    let cached = git_output(&["diff", "--cached", "-U0"], temp_git.path());
+    assert!(cached.contains("-two\n+TWO\n"), "{cached}");
+    assert!(!cached.contains("FIVE"), "{cached}");
+    // git sees the rest as unstaged.
+    let unstaged = git_output(&["diff", "-U0"], temp_git.path());
+    assert!(unstaged.contains("-five\n+FIVE\n"), "{unstaged}");
+    assert!(!unstaged.contains("TWO"), "{unstaged}");
+
+    // The second hunk too, then a third one that adds lines above both.
+    replace_in_index(&file, true, 4..5, b"FIVE\n").unwrap();
+    std::fs::write(&file, b"zero\none\nTWO\nthree\nfour\nFIVE\n").unwrap();
+    replace_in_index(&file, true, 0..0, b"zero\n").unwrap();
+    assert_eq!(
+        git_output(&["show", ":file.txt"], temp_git.path()),
+        "zero\none\nTWO\nthree\nfour\nFIVE\n"
+    );
+
+    // Unstage the first one: HEAD's lines go back into the index.
+    replace_in_index(&file, true, 1..2, b"two\n").unwrap();
+    assert_eq!(
+        git_output(&["show", ":file.txt"], temp_git.path()),
+        "zero\none\ntwo\nthree\nfour\nFIVE\n"
+    );
+    // A commit takes exactly what is staged.
+    create_commit(temp_git.path(), false);
+    assert_eq!(
+        git_output(&["show", "HEAD:file.txt"], temp_git.path()),
+        "zero\none\ntwo\nthree\nfour\nFIVE\n"
+    );
+    assert_eq!(
+        git_output(&["status", "--porcelain"], temp_git.path()),
+        " M file.txt\n"
+    );
+}
+
+#[test]
+fn staging_an_untracked_file_is_refused() {
+    let temp_git = empty_git_repo();
+    let committed = temp_git.path().join("committed.txt");
+    File::create(&committed).unwrap().write_all(b"a\n").unwrap();
+    create_commit(temp_git.path(), true);
+    let file = temp_git.path().join("new.txt");
+    File::create(&file).unwrap().write_all(b"new\n").unwrap();
+    let err = super::stage::replace_in_index(&file, true, 0..0, b"new\n").unwrap_err();
+    assert!(format!("{err:#}").contains("isn't in the index"), "{err:#}");
+}

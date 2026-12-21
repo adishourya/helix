@@ -52,6 +52,17 @@ mod status;
 
 pub use status::FileChange;
 
+/// Whether a hunk is in the index (see [`DiffProviderRegistry::hunk_state`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HunkState {
+    /// The index has the hunk's lines as they are in HEAD.
+    Unstaged,
+    /// The index has the hunk's lines as they are in the buffer.
+    Staged,
+    /// Something else: staged, then changed again.
+    PartlyStaged,
+}
+
 /// Contains all active diff providers. Diff providers are compiled in via features. Currently
 /// only `git` is supported.
 #[derive(Clone, Debug)]
@@ -100,6 +111,38 @@ impl DiffProviderRegistry {
         self.providers
             .iter()
             .find_map(|provider| provider.state_watcher(file).ok())
+    }
+
+    /// Replaces the lines `head_lines` of `file` as it is in HEAD with `lines` in the index:
+    /// stages (with the buffer's lines) or unstages (with HEAD's lines) a hunk.
+    pub fn replace_in_index(
+        &self,
+        file: &Path,
+        trust_full: bool,
+        head_lines: std::ops::Range<u32>,
+        lines: &[u8],
+    ) -> Result<()> {
+        let mut result = Err(anyhow!("no version control support compiled in"));
+        for provider in &self.providers {
+            result = provider.replace_in_index(file, trust_full, head_lines.clone(), lines);
+            if result.is_ok() {
+                break;
+            }
+        }
+        result
+    }
+
+    /// Whether the hunk replacing `head_lines` of `file` in HEAD with `lines` is staged.
+    pub fn hunk_state(
+        &self,
+        file: &Path,
+        trust_full: bool,
+        head_lines: std::ops::Range<u32>,
+        lines: &[u8],
+    ) -> Option<HunkState> {
+        self.providers
+            .iter()
+            .find_map(|provider| provider.hunk_state(file, trust_full, head_lines.clone(), lines))
     }
 
     /// Fire-and-forget changed file iteration. Runs everything in a background task. Keeps
@@ -153,6 +196,40 @@ impl DiffProvider {
             #[cfg(feature = "git")]
             Self::Git => git::get_diff_base(file, trust_full),
             Self::None => bail!("No diff support compiled in"),
+        }
+    }
+
+    fn hunk_state(
+        &self,
+        file: &Path,
+        trust_full: bool,
+        head_lines: std::ops::Range<u32>,
+        lines: &[u8],
+    ) -> Option<HunkState> {
+        match self {
+            #[cfg(feature = "git")]
+            Self::Git => git::stage::hunk_state(file, trust_full, head_lines, lines).ok(),
+            Self::None => {
+                let _ = (file, trust_full, head_lines, lines);
+                None
+            }
+        }
+    }
+
+    fn replace_in_index(
+        &self,
+        file: &Path,
+        trust_full: bool,
+        head_lines: std::ops::Range<u32>,
+        lines: &[u8],
+    ) -> Result<()> {
+        match self {
+            #[cfg(feature = "git")]
+            Self::Git => git::stage::replace_in_index(file, trust_full, head_lines, lines),
+            Self::None => {
+                let _ = (file, trust_full, head_lines, lines);
+                bail!("No version control support compiled in")
+            }
         }
     }
 

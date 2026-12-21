@@ -23,6 +23,7 @@ use crate::FileChange;
 mod test;
 
 pub mod blame;
+pub mod stage;
 
 #[inline]
 fn get_repo_dir(file: &Path) -> Result<&Path> {

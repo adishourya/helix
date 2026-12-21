@@ -2816,7 +2816,11 @@ fn reset_diff_change(
         return Ok(());
     }
 
-    let editor = &mut cx.editor;
+    reset_diff_changes(cx.editor)
+}
+
+/// Reverts the changes (against the diff base) under the selections.
+pub(super) fn reset_diff_changes(editor: &mut Editor) -> anyhow::Result<()> {
     let scrolloff = editor.config().scrolloff;
 
     let (view, doc) = current!(editor);
@@ -2852,7 +2856,7 @@ fn reset_diff_change(
     doc.apply(&transaction, view.id);
     doc.append_changes_to_history(view);
     view.ensure_cursor_in_view(doc, scrolloff);
-    cx.editor.set_status(format!(
+    editor.set_status(format!(
         "Reset {changes} change{}",
         if changes == 1 { "" } else { "s" }
     ));

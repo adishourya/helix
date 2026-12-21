@@ -317,6 +317,7 @@ This layer is a kludge of mappings, mostly pickers.
 | `G`     | Debug (experimental)                                                    | N/A                                        |
 | `k`     | Show documentation for item under cursor in a [popup](#popup) (**LSP**) | `hover`                                    |
 | `H`     | Preview the VCS change (hunk) under the cursor in a [popup](#popup)     | `preview_hunk`                             |
+| `v`     | Enter [version control mode](#version-control-mode)                     | N/A                                        |
 | `s`     | Open document symbol picker (**LSP** or **TS**)                         | `lsp_or_syntax_symbol_picker`              |
 | `S`     | Open workspace symbol picker (**LSP** or **TS**)                        | `lsp_or_syntax_workspace_symbol_picker`    |
 | `d`     | Open document diagnostics picker (**LSP**)                              | `diagnostics_picker`                       |
@@ -339,6 +340,23 @@ This layer is a kludge of mappings, mostly pickers.
 | `B`     | Show blame for the current line                                         | `blame_line`                             |
 
 > 💡 Global search displays results in a fuzzy picker, use `Space + '` to bring it back up after opening a file.
+
+##### Version control mode
+
+Accessed by typing `Space` `v` in [normal mode](#normal-mode). The commands work on the changes
+(hunks) under the selections, so `%` followed by `Space` `v` `s` stages every change of the file.
+
+| Key        | Description                                                           | Command        |
+| -----      | -----------                                                           | -------        |
+| `p`, `H`   | Preview the change under the cursor, and whether it is staged          | `preview_hunk` |
+| `s`        | Stage the changes in git, as they are in the buffer (even unsaved)     | `stage_hunk`   |
+| `u`        | Unstage the changes: their lines in the index go back to HEAD's        | `unstage_hunk` |
+| `r`        | Revert the changes in the buffer to the diff base (`:reset-diff-change`) | `revert_hunk` |
+| `b`        | Show blame for the current line                                        | `blame_line`   |
+
+The gutter always compares the buffer with HEAD, so staging doesn't change it; the preview says
+whether a change is staged. A change that overlaps a staged one only partly is refused: use git
+for it.
 
 ##### Popup
 

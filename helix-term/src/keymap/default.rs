@@ -301,6 +301,13 @@ pub fn default() -> HashMap<Mode, KeyTrie> {
             "/" => global_search,
             "k" => hover,
             "H" => preview_hunk,
+            "v" => { "Version control"
+                "p" | "H" => preview_hunk,
+                "s" => stage_hunk,
+                "u" => unstage_hunk,
+                "r" => revert_hunk,
+                "b" => blame_line,
+            },
             "r" => rename_symbol,
             "h" => select_references_to_symbol_under_cursor,
             "c" => toggle_comments,

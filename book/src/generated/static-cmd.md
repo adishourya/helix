@@ -157,7 +157,10 @@
 | `goto_prev_change` | Goto previous change | normal: `` [g ``, select: `` [g `` |
 | `goto_first_change` | Goto first change | normal: `` [G ``, select: `` [G `` |
 | `goto_last_change` | Goto last change | normal: `` ]G ``, select: `` ]G `` |
-| `preview_hunk` | Preview change under cursor against diff base | normal: `` <space>H ``, select: `` <space>H `` |
+| `preview_hunk` | Preview change under cursor against diff base | normal: `` <space>H ``, `` <space>vH ``, `` <space>vp ``, select: `` <space>H ``, `` <space>vH ``, `` <space>vp `` |
+| `stage_hunk` | Stage the changes under the selections in git | normal: `` <space>vs ``, select: `` <space>vs `` |
+| `unstage_hunk` | Unstage the changes under the selections in git | normal: `` <space>vu ``, select: `` <space>vu `` |
+| `revert_hunk` | Revert the changes under the selections to the diff base | normal: `` <space>vr ``, select: `` <space>vr `` |
 | `goto_next_cell` | Goto next notebook cell |  |
 | `goto_prev_cell` | Goto previous notebook cell |  |
 | `notebook_run_cell` | Run the notebook cell under the cursor |  |
@@ -333,6 +336,6 @@
 | `extend_to_word` | Extend to a two-character label | select: `` gw `` |
 | `goto_next_tabstop` | Goto next snippet placeholder |  |
 | `goto_prev_tabstop` | Goto next snippet placeholder |  |
-| `blame_line` | Show blame for the current line | normal: `` <space>B ``, select: `` <space>B `` |
+| `blame_line` | Show blame for the current line | normal: `` <space>B ``, `` <space>vb ``, select: `` <space>B ``, `` <space>vb `` |
 | `rotate_selections_first` | Make the first selection your primary one |  |
 | `rotate_selections_last` | Make the last selection your primary one |  |

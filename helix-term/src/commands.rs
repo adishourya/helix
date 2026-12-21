@@ -466,6 +466,9 @@ impl MappableCommand {
         goto_first_change, "Goto first change",
         goto_last_change, "Goto last change",
         preview_hunk, "Preview change under cursor against diff base",
+        stage_hunk, "Stage the changes under the selections in git",
+        unstage_hunk, "Unstage the changes under the selections in git",
+        revert_hunk, "Revert the changes under the selections to the diff base",
         goto_next_cell, "Goto next notebook cell",
         goto_prev_cell, "Goto previous notebook cell",
         notebook_run_cell, "Run the notebook cell under the cursor",
@@ -4422,6 +4425,89 @@ fn goto_next_change_impl(cx: &mut Context, direction: Direction) {
     cx.editor.apply_motion(motion);
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum IndexAction {
+    Stage,
+    Unstage,
+}
+
+/// Stages or unstages the hunks under the selections: their lines in the index become the
+/// buffer's (even if it isn't saved) or HEAD's.
+fn change_index(cx: &mut Context, action: IndexAction) {
+    let (view, doc) = current_ref!(cx.editor);
+    let Some(path) = doc.path().map(ToOwned::to_owned) else {
+        cx.editor.set_error("The buffer has no file");
+        return;
+    };
+    let Some(handle) = doc.diff_handle().cloned() else {
+        cx.editor
+            .set_status("Diff is not available in current buffer");
+        return;
+    };
+    let text = doc.text().slice(..);
+    let line_ranges = doc.selection(view.id).line_ranges(text);
+    let trust_full = cx.editor.git_trusted(doc);
+
+    let diff = handle.load();
+    let hunks: Vec<_> = diff
+        .hunks_intersecting_line_ranges(line_ranges)
+        .map(|hunk| {
+            let (source, lines) = match action {
+                IndexAction::Stage => (diff.doc(), hunk.after.clone()),
+                IndexAction::Unstage => (diff.diff_base(), hunk.before.clone()),
+            };
+            let start = source.line_to_byte(lines.start as usize);
+            let end = source.line_to_byte(lines.end as usize);
+            let bytes: Vec<u8> = source.byte_slice(start..end).bytes().collect();
+            (hunk.before.clone(), hunk.after.clone(), bytes)
+        })
+        .collect();
+    drop(diff);
+    if hunks.is_empty() {
+        cx.editor.set_status("No change under the selections");
+        return;
+    }
+
+    let mut done = 0;
+    for (head_lines, doc_lines, bytes) in &hunks {
+        if let Err(err) =
+            cx.editor
+                .diff_providers
+                .replace_in_index(&path, trust_full, head_lines.clone(), bytes)
+        {
+            cx.editor
+                .set_error(format!("Line {}: {err:#}", doc_lines.start + 1));
+            return;
+        }
+        done += 1;
+    }
+    let verb = match action {
+        IndexAction::Stage => "Staged",
+        IndexAction::Unstage => "Unstaged",
+    };
+    cx.editor.set_status(match hunks.as_slice() {
+        [(_, lines, _)] if lines.is_empty() => {
+            format!("{verb} the removal at line {}", lines.start + 1)
+        }
+        [(_, lines, _)] => format!("{verb} lines {}-{}", lines.start + 1, lines.end),
+        _ => format!("{verb} {done} changes"),
+    });
+}
+
+fn stage_hunk(cx: &mut Context) {
+    change_index(cx, IndexAction::Stage);
+}
+
+fn unstage_hunk(cx: &mut Context) {
+    change_index(cx, IndexAction::Unstage);
+}
+
+fn revert_hunk(cx: &mut Context) {
+    if let Err(err) = typed::reset_diff_changes(cx.editor) {
+        cx.editor.set_error(err.to_string());
+    }
+}
+
 fn preview_hunk(cx: &mut Context) {
     let (view, doc) = current_ref!(cx.editor);
     let Some(handle) = doc.diff_handle().cloned() else {
@@ -4441,6 +4527,19 @@ fn preview_hunk(cx: &mut Context) {
         return;
     };
     let hunk = diff.nth_hunk(hunk_idx);
+    // Whether it's staged: the gutter compares with HEAD, so it doesn't tell.
+    let state = doc.path().and_then(|path| {
+        let doc_text = diff.doc();
+        let start = doc_text.line_to_byte(hunk.after.start as usize);
+        let end = doc_text.line_to_byte(hunk.after.end as usize);
+        let bytes: Vec<u8> = doc_text.byte_slice(start..end).bytes().collect();
+        cx.editor.diff_providers.hunk_state(
+            path,
+            cx.editor.git_trusted(doc),
+            hunk.before.clone(),
+            &bytes,
+        )
+    });
 
     let theme = &cx.editor.theme;
     let header_style = theme.get("diff.delta");
@@ -4448,9 +4547,14 @@ fn preview_hunk(cx: &mut Context) {
     let plus_style = theme.get("diff.plus");
     let tab = " ".repeat(doc.tab_width());
 
+    let state = match state {
+        Some(helix_vcs::HunkState::Staged) => "  staged",
+        Some(helix_vcs::HunkState::PartlyStaged) => "  partly staged",
+        Some(helix_vcs::HunkState::Unstaged) | None => "",
+    };
     let mut lines = vec![Spans::from(Span::styled(
         format!(
-            "@@ -{},{} +{},{} @@",
+            "@@ -{},{} +{},{} @@{state}",
             hunk.before.start + 1,
             hunk.before.len(),
             hunk.after.start + 1,
