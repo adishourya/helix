@@ -263,23 +263,81 @@ impl View {
         Some(area.clip_left(area.width - 1))
     }
 
-    /// Number of lines in the document, not counting the empty line after a final line ending,
-    /// and the line at the top of the view.
-    fn scroll_lines(&self, doc: &Document) -> (usize, usize) {
+    /// The document lines hidden by this view's folds, as sorted, disjoint inclusive ranges.
+    /// The lines after a fold's first line up to the line it ends on take no rows: what
+    /// follows the fold continues on the row of its first line.
+    fn folded_lines(&self, doc: &Document) -> Vec<std::ops::RangeInclusive<usize>> {
+        let text = doc.text();
+        let len_chars = text.len_chars();
+        let mut hidden: Vec<std::ops::RangeInclusive<usize>> = Vec::new();
+        for fold in doc.folds(self.id) {
+            let first = text.char_to_line(fold.start.min(len_chars)) + 1;
+            let last = text.char_to_line(fold.end.min(len_chars));
+            if first > last {
+                continue;
+            }
+            match hidden.last_mut() {
+                // Nested in or overlapping the previous fold.
+                Some(prev) if first <= *prev.end() + 1 => {
+                    *prev = *prev.start()..=last.max(*prev.end());
+                }
+                _ => hidden.push(first..=last),
+            }
+        }
+        hidden
+    }
+
+    /// The row of document `line` when the folded lines take no rows. A hidden line is on the
+    /// row of its fold's first line.
+    fn visible_line(hidden: &[std::ops::RangeInclusive<usize>], line: usize) -> usize {
+        let mut row = line;
+        for range in hidden {
+            if *range.start() > line {
+                break;
+            }
+            let end = (*range.end()).min(line);
+            row -= end + 1 - range.start();
+            if range.contains(&line) {
+                // Hidden: counted up to and including `line`, so it is on the row above.
+                return row;
+            }
+        }
+        row
+    }
+
+    /// The document line on row `row` when the folded lines take no rows.
+    fn doc_line_of_row(hidden: &[std::ops::RangeInclusive<usize>], row: usize) -> usize {
+        let mut line = row;
+        for range in hidden {
+            if *range.start() > line {
+                break;
+            }
+            line += range.end() + 1 - range.start();
+        }
+        line
+    }
+
+    /// Number of rows the document takes (its lines minus the folded ones, not counting the
+    /// empty line after a final line ending), the row at the top of the view, and the folded
+    /// lines.
+    fn scroll_lines(&self, doc: &Document) -> (usize, usize, Vec<std::ops::RangeInclusive<usize>>) {
         let text = doc.text();
         let mut len = text.len_lines();
         if len > 1 && text.line(len - 1).len_chars() == 0 {
             len -= 1;
         }
+        let hidden = self.folded_lines(doc);
         let anchor = doc.view_offset(self.id).anchor.min(text.len_chars());
-        (len, text.char_to_line(anchor))
+        let top = Self::visible_line(&hidden, text.char_to_line(anchor));
+        let rows = Self::visible_line(&hidden, len.saturating_sub(1)) + 1;
+        (rows, top, hidden)
     }
 
     /// The rows of the scrollbar covered by its thumb, relative to the top of the scrollbar, or
     /// `None` if the whole document is visible.
     pub fn scrollbar_thumb(&self, doc: &Document) -> Option<std::ops::Range<u16>> {
         let height = self.scrollbar_area()?.height as usize;
-        let (len, top) = self.scroll_lines(doc);
+        let (len, top, _) = self.scroll_lines(doc);
         if height == 0 || (len <= height && top == 0) {
             return None;
         }
@@ -297,8 +355,8 @@ impl View {
         if height == 0 {
             return None;
         }
-        let (len, _) = self.scroll_lines(doc);
-        let row = line * height / len.max(height);
+        let (len, _, hidden) = self.scroll_lines(doc);
+        let row = Self::visible_line(&hidden, line) * height / len.max(height);
         Some(row.min(height - 1) as u16)
     }
 
@@ -309,14 +367,15 @@ impl View {
             return 0;
         };
         let height = bar.height as usize;
-        let (len, _) = self.scroll_lines(doc);
+        let (len, _, hidden) = self.scroll_lines(doc);
         let max_top = len.saturating_sub(height);
         let thumb = height.pow(2).div_ceil(len.max(height)).clamp(1, height);
         if height <= thumb {
             return 0;
         }
         let row = (row as usize).saturating_sub(thumb / 2).min(height - thumb);
-        (row * max_top).div_ceil(height - thumb).min(max_top)
+        let top = (row * max_top).div_ceil(height - thumb).min(max_top);
+        Self::doc_line_of_row(&hidden, top)
     }
 
     pub fn gutters(&self) -> &[GutterType] {
@@ -586,6 +645,7 @@ impl View {
         theme: Option<&Theme>,
     ) -> TextAnnotations<'a> {
         let mut text_annotations = TextAnnotations::default();
+        text_annotations.add_folds(doc.folds(self.id));
 
         if let Some(labels) = doc.jump_labels.get(&self.id) {
             let style = theme.and_then(|t| t.find_highlight("ui.virtual.jump-label"));
@@ -1018,6 +1078,7 @@ mod tests {
             GutterConfig {
                 layout: vec![GutterType::Diagnostics],
                 line_numbers: GutterLineNumbersConfig::default(),
+                ..Default::default()
             },
         );
         view.area = Rect::new(40, 40, 40, 40);
@@ -1049,6 +1110,7 @@ mod tests {
             GutterConfig {
                 layout: vec![],
                 line_numbers: GutterLineNumbersConfig::default(),
+                ..Default::default()
             },
         );
         view.area = Rect::new(40, 40, 40, 40);
@@ -1353,5 +1415,34 @@ mod tests {
 
         view.scrollbar = false;
         assert_eq!(view.scrollbar_row_of_line(&doc, 2), None);
+    }
+
+    #[test]
+    fn scrollbar_skips_folded_lines() {
+        use helix_core::fold::fold_range_for_lines;
+
+        let mut view = View::new(DocumentId::default(), GutterConfig::default());
+        view.scrollbar = true;
+        // scrollbar height 10 (minus the statusline)
+        view.area = Rect::new(0, 0, 40, 11);
+        let mut doc = test_doc(&"x\n".repeat(100));
+        doc.ensure_view_init(view.id);
+
+        // Lines 11..=60 are hidden behind line 10: 50 rows for 100 lines.
+        let fold = fold_range_for_lines(doc.text().slice(..), 10, 60).unwrap();
+        doc.add_folds(view.id, [fold]);
+        let hidden = view.folded_lines(&doc);
+        assert_eq!(vec![11..=60], hidden);
+        assert_eq!(10, View::visible_line(&hidden, 10));
+        assert_eq!(10, View::visible_line(&hidden, 35));
+        assert_eq!(11, View::visible_line(&hidden, 61));
+        assert_eq!(61, View::doc_line_of_row(&hidden, 11));
+        assert_eq!(9, View::doc_line_of_row(&hidden, 9));
+
+        assert_eq!(50, view.scroll_lines(&doc).0);
+        // A marker after the fold is half way, not 3/4 of the way, down.
+        assert_eq!(Some(5), view.scrollbar_row_of_line(&doc, 75));
+        // Dragging the thumb to the bottom shows the last lines.
+        assert_eq!(90, view.scrollbar_line_at(&doc, 9));
     }
 }

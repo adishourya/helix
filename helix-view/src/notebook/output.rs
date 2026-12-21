@@ -279,6 +279,19 @@ impl helix_core::text_annotations::LineAnnotation for OutputAnnotations {
         self.next_anchor()
     }
 
+    /// Text hidden by a fold keeps its cells' outputs: they go below the fold's line, after
+    /// each other (see `CellOutputs` in helix-term).
+    fn skip_concealed_anchors(&mut self, conceal_end_char_idx: usize) -> usize {
+        while let Some(placement) = self.placements.get(self.next) {
+            if placement.anchor >= conceal_end_char_idx {
+                break;
+            }
+            self.pending += placement.height();
+            self.next += 1;
+        }
+        self.next_anchor()
+    }
+
     fn process_anchor(
         &mut self,
         _grapheme: &helix_core::doc_formatter::FormattedGrapheme,

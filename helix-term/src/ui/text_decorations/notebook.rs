@@ -93,6 +93,10 @@ impl Decoration for CellMarkers<'_> {
 /// [`helix_view::notebook::output::OutputAnnotations`].
 pub struct CellOutputs<'a> {
     placements: Arc<Vec<Placement>>,
+    /// For each placement (by index), sorted: the document line it is drawn below. That is its
+    /// own line, or the first line of the fold hiding it, since a folded cell keeps its
+    /// outputs.
+    shown_below: Vec<(usize, usize)>,
     images: &'a Mutex<ImageRegistry>,
     bar_style: Style,
     text_style: Style,
@@ -116,6 +120,21 @@ impl<'a> CellOutputs<'a> {
         if placements.is_empty() {
             return None;
         }
+        let text = doc.text().slice(..);
+        let folds = doc.folds(view.id);
+        let mut shown_below: Vec<(usize, usize)> = placements
+            .iter()
+            .enumerate()
+            .map(|(i, placement)| {
+                // Folds are sorted by start, outermost first.
+                let line = folds
+                    .iter()
+                    .find(|fold| fold.start < placement.anchor && placement.anchor <= fold.end)
+                    .map_or(placement.line, |fold| text.char_to_line(fold.start));
+                (line, i)
+            })
+            .collect();
+        shown_below.sort_unstable();
         let bar_style = theme
             .try_get("ui.notebook.output")
             .unwrap_or_else(|| theme.get("ui.virtual.inlay-hint"));
@@ -127,6 +146,7 @@ impl<'a> CellOutputs<'a> {
         };
         Some(Self {
             placements,
+            shown_below,
             images,
             bar_style,
             row_style: row_style.map(|style| Style { fg: None, ..style }),
@@ -144,13 +164,32 @@ impl Decoration for CellOutputs<'_> {
         pos: LinePos,
         virt_off: Position,
     ) -> Position {
-        let Ok(i) = self
-            .placements
-            .binary_search_by_key(&pos.doc_line, |placement| placement.line)
-        else {
-            return Position::new(0, 0);
-        };
-        let placement = &self.placements[i];
+        let first = self
+            .shown_below
+            .partition_point(|&(line, _)| line < pos.doc_line);
+        let mut height = 0;
+        for &(line, i) in &self.shown_below[first..] {
+            if line != pos.doc_line {
+                break;
+            }
+            height += self.render_placement(
+                renderer,
+                &self.placements[i],
+                pos.visual_line + (virt_off.row + height) as u16,
+            );
+        }
+        Position::new(height, 0)
+    }
+}
+
+impl CellOutputs<'_> {
+    /// Draws the outputs of `placement` from screen row `row`, returning the rows they take.
+    fn render_placement(
+        &self,
+        renderer: &mut TextRenderer,
+        placement: &Placement,
+        first: u16,
+    ) -> usize {
         let dim = |style: Style| {
             if placement.stale {
                 style.add_modifier(Modifier::DIM)
@@ -159,11 +198,10 @@ impl Decoration for CellOutputs<'_> {
             }
         };
         let width = renderer.viewport.width as usize;
-        let mut row = pos.visual_line + virt_off.row as u16;
+        let mut row = first;
         if let Some(row_style) = self.row_style {
             let viewport = renderer.viewport;
             // Rows below the view are left alone (they'd be the statusline's).
-            let first = pos.visual_line + virt_off.row as u16;
             let visible_end = (renderer.offset.row as u16).saturating_add(viewport.height);
             let height = (placement.height() as u16).min(visible_end.saturating_sub(first));
             renderer.set_style(
@@ -209,6 +247,6 @@ impl Decoration for CellOutputs<'_> {
                 row += 1;
             }
         }
-        Position::new(placement.height(), 0)
+        placement.height()
     }
 }

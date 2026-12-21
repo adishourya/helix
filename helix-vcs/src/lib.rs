@@ -12,7 +12,37 @@ use std::{
 
 #[cfg(feature = "git")]
 mod git;
+#[cfg(feature = "git")]
 pub use git::blame::FileBlame;
+
+/// Without git support there is never a blame: [`FileBlame::try_new`] always fails.
+#[cfg(not(feature = "git"))]
+mod no_blame {
+    use anyhow::{bail, Result};
+    use std::path::PathBuf;
+
+    pub enum FileBlame {}
+
+    pub enum LineBlame {}
+
+    impl FileBlame {
+        pub fn try_new(_file: PathBuf, _trust_full: bool) -> Result<Self> {
+            bail!("helix was built without git support")
+        }
+
+        pub fn blame_for_line(&self, _line: u32, _inserted: u32, _removed: u32) -> LineBlame {
+            match *self {}
+        }
+    }
+
+    impl LineBlame {
+        pub fn parse_format(&mut self, _format: &str) -> String {
+            match *self {}
+        }
+    }
+}
+#[cfg(not(feature = "git"))]
+pub use no_blame::FileBlame;
 
 mod diff;
 

@@ -396,6 +396,7 @@ impl<'a> TextRenderer<'a> {
     }
 
     /// Draws a single `grapheme` at the current render position with a specified `style`.
+    #[allow(clippy::too_many_arguments)]
     pub fn draw_grapheme(
         &mut self,
         grapheme: &FormattedGrapheme,

@@ -447,3 +447,40 @@ async fn images_fall_back_to_text() -> anyhow::Result<()> {
     )
     .await
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn folded_cells_keep_their_outputs() -> anyhow::Result<()> {
+    let file = notebook_file(SAMPLE)?;
+    let mut app = app(&file)?;
+    test_key_sequences(
+        &mut app,
+        vec![
+            // Fold the two lines of the `print` cell: its outputs go below the fold.
+            (
+                Some("/print\\('hi'\\)<ret>xxzf"),
+                Some(&|app| {
+                    let screen = screen_lines(app);
+                    assert_eq!(
+                        vec!["│ hi", "│ there", ""],
+                        rows_after(&screen, "print('hi')⋯"),
+                        "{screen:#?}"
+                    );
+                }),
+            ),
+            // A fold across two cells keeps the outputs of both, in order.
+            (
+                Some("zR9ggxxxxxxxzf"),
+                Some(&|app| {
+                    let screen = screen_lines(app);
+                    assert_eq!(
+                        vec!["│ array([0, 1, 2])", "│ hi", "│ there", ""],
+                        rows_after(&screen, "import numpy as np⋯"),
+                        "{screen:#?}"
+                    );
+                }),
+            ),
+        ],
+        false,
+    )
+    .await
+}
