@@ -90,6 +90,23 @@ where
     )
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
+pub struct StickyScrollConfig {
+    pub enable: bool,
+    /// The most lines pinned at once (never more than a quarter of the view).
+    pub max_lines: usize,
+}
+
+impl Default for StickyScrollConfig {
+    fn default() -> Self {
+        Self {
+            enable: true,
+            max_lines: 3,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
 pub struct GutterConfig {
@@ -404,6 +421,9 @@ pub struct Config {
     /// Show the symbols (functions, classes, ...) enclosing the cursor in a header at the top
     /// of each view. Defaults to false.
     pub breadcrumbs: bool,
+    /// Pin the first lines of the functions, classes, ... enclosing the top of a view over its
+    /// first rows.
+    pub sticky_scroll: StickyScrollConfig,
     /// Show a scrollbar on the right of each view. Defaults to false.
     pub scrollbar: bool,
     /// Jupyter notebooks and `# %%` cells.
@@ -1475,6 +1495,7 @@ impl Default for Config {
             auto_save: AutoSave::default(),
             auto_reload: AutoReload::default(),
             breadcrumbs: false,
+            sticky_scroll: StickyScrollConfig::default(),
             scrollbar: false,
             notebook: NotebookConfig::default(),
             completion_menu: CompletionMenuConfig::default(),

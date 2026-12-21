@@ -30,4 +30,5 @@ mod test {
     mod scrollbar;
     mod smooth_scroll;
     mod splits;
+    mod sticky_scroll;
 }

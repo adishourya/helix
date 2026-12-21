@@ -466,6 +466,21 @@ of item, its label with the typed characters highlighted, and its type or signat
 | `detail` | Show the type or signature of items after their label | `true` |
 | `max-width` | Maximum width of the menu | `60` |
 
+### `[editor.sticky-scroll]` Section
+
+Keeps the first lines of the definitions (functions, classes, `impl` blocks, ...) that enclose
+the top of a view pinned over its first rows while you scroll, with their line numbers. Click
+one to go to it. They come from the language's `tags.scm` query; in languages without one, any
+block spanning several lines counts. Lines are never pinned over the cursor.
+
+| Key | Description | Default |
+| --- | --- | --- |
+| `enable` | Pin enclosing definitions at the top of views | `true` |
+| `max-lines` | The most lines pinned at once (never more than a quarter of the view) | `3` |
+
+Their background is `ui.sticky-scroll` in the theme, otherwise the editor background a little
+lighter.
+
 ### `[editor.popup]` Section
 
 The look of popups (hover, signature help, completion and code actions), pickers and the box

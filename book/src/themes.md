@@ -357,6 +357,7 @@ These scopes are used for theming the editor interface:
 | `ui.popup`                        | Documentation popups (e.g. Space + k)                                                          |
 | `ui.popup.info`                   | Prompt for multiple key options                                                                |
 | `ui.popup.shadow`                 | Drop shadow of popups, menus and pickers (see `editor.popup`)                                  |
+| `ui.sticky-scroll`                | Lines pinned at the top of views by `editor.sticky-scroll`                                     |
 | `ui.picker.header`                | Header row area in pickers with multiple columns                                               |
 | `ui.picker.selected`              | Selected row of pickers (otherwise `ui.text.focus` on the background of `ui.menu.selected`)    |
 | `ui.picker.header.column`         | Column names in pickers with multiple columns                                                  |

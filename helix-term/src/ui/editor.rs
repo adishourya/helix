@@ -8,7 +8,7 @@ use crate::{
     ui::{
         breadcrumbs,
         document::{render_document, LinePos, TextRenderer},
-        statusline,
+        statusline, sticky,
         text_decorations::{self, Decoration, DecorationManager, InlineDiagnostics},
         Completion, ProgressSpinners,
     },
@@ -299,6 +299,19 @@ impl EditorView {
             decorations,
             trailing_whitespace_exempt_line,
         );
+
+        if config.sticky_scroll.enable {
+            sticky::render(
+                editor,
+                doc,
+                view,
+                inner,
+                theme,
+                &loader,
+                config.sticky_scroll.max_lines,
+                surface,
+            );
+        }
 
         // if we're not at the edge of the screen, draw a right border
         if viewport.right() != view.area.right() {
@@ -1744,6 +1757,28 @@ impl EditorView {
 
                 if let Some((pos, view_id)) = pos_and_view(editor, row, column, true) {
                     self.focus_view(editor, view_id);
+
+                    // A pinned header: go to it.
+                    let config = editor.config();
+                    if config.sticky_scroll.enable && modifiers.is_empty() {
+                        let loader = editor.syn_loader.load();
+                        let view = view!(editor, view_id);
+                        let doc = doc!(editor, &view.doc);
+                        if let Some(line) =
+                            sticky::line_at(doc, view, &loader, config.sticky_scroll.max_lines, row)
+                        {
+                            let text = doc.text().slice(..);
+                            let start = text.line_to_char(line);
+                            let indent = helix_stdx::rope::RopeSliceExt::first_non_whitespace_char(
+                                text.line(line),
+                            )
+                            .unwrap_or(0);
+                            let doc = doc_mut!(editor, &view!(editor, view_id).doc);
+                            doc.set_selection(view_id, Selection::point(start + indent));
+                            editor.ensure_cursor_in_view(view_id);
+                            return EventResult::Consumed(None);
+                        }
+                    }
 
                     let doc = doc_mut!(editor, &view!(editor, view_id).doc);
 
