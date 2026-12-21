@@ -301,6 +301,7 @@ pub fn default() -> HashMap<Mode, KeyTrie> {
             "/" => global_search,
             "k" => hover,
             "H" => preview_hunk,
+            "l" => code_lens,
             "v" => { "Version control"
                 "p" | "H" => preview_hunk,
                 "s" => stage_hunk,

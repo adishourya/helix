@@ -1,3 +1,4 @@
+pub(crate) mod code_lens;
 pub(crate) mod dap;
 pub(crate) mod lsp;
 pub(crate) mod notebook;
@@ -466,6 +467,7 @@ impl MappableCommand {
         goto_first_change, "Goto first change",
         goto_last_change, "Goto last change",
         preview_hunk, "Preview change under cursor against diff base",
+        code_lens, "Run the code lens of the line (run, test, references, ...)",
         stage_hunk, "Stage the changes under the selections in git",
         unstage_hunk, "Unstage the changes under the selections in git",
         revert_hunk, "Revert the changes under the selections to the diff base",
@@ -4492,6 +4494,10 @@ fn change_index(cx: &mut Context, action: IndexAction) {
         [(_, lines, _)] => format!("{verb} lines {}-{}", lines.start + 1, lines.end),
         _ => format!("{verb} {done} changes"),
     });
+}
+
+fn code_lens(cx: &mut Context) {
+    code_lens::code_lens(cx);
 }
 
 fn stage_hunk(cx: &mut Context) {

@@ -18,6 +18,7 @@ mod test {
     mod auto_pairs;
     mod auto_reload;
     mod breadcrumbs;
+    mod code_lens;
     mod command_line;
     mod commands;
     mod completion;

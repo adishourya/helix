@@ -20,6 +20,7 @@ pub mod auto_reload;
 mod auto_save;
 pub mod blame;
 mod code_action_hint;
+pub mod code_lens;
 pub mod completion;
 pub mod diagnostics;
 mod document_colors;
@@ -42,6 +43,7 @@ pub fn setup(config: Arc<ArcSwap<Config>>) -> Handlers {
     let document_colors = DocumentColorsHandler::default().spawn();
     let blame = BlameHandler::default().spawn();
     let document_links = DocumentLinksHandler::default().spawn();
+    let code_lens = code_lens::CodeLensHandler::default().spawn();
     let word_index = word_index::Handler::spawn();
     let pull_diagnostics = PullDiagnosticsHandler::default().spawn();
     let pull_all_documents_diagnostics = PullAllDocumentsDiagnosticHandler::default().spawn();
@@ -53,6 +55,7 @@ pub fn setup(config: Arc<ArcSwap<Config>>) -> Handlers {
         document_colors,
         blame,
         document_links,
+        code_lens,
         word_index,
         pull_diagnostics,
         pull_all_documents_diagnostics,
@@ -72,6 +75,7 @@ pub fn setup(config: Arc<ArcSwap<Config>>) -> Handlers {
     document_colors::register_hooks(&handlers);
     blame::register_hooks(&handlers);
     document_links::register_hooks(&handlers);
+    code_lens::register_hooks(&handlers);
     prompt::register_hooks(&handlers);
     workspace_trust::register_hooks(&handlers);
     handlers

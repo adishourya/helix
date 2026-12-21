@@ -75,6 +75,7 @@ These configuration keys are available:
 | `workspace-lsp-roots`     | Directories (relative to the workspace root) that stop the upward root search early. Meant for project-specific hard overrides in a local `.helix/config.toml`; |
 | `persistent-diagnostic-sources` | An array of LSP diagnostic sources assumed unchanged when the language server resends the same set of diagnostics. Helix can track the position for these diagnostics internally instead. Useful for diagnostics that are recomputed on save.
 | `rainbow-brackets` | Overrides the `editor.rainbow-brackets` config key for the language |
+| `runnables` | The shell commands of the language's [runnables](#runnables), by kind, e.g. `{ main = "python3 {file}" }` |
 | `code-actions-on-save`    | List of LSP code actions to be run in order on save, for example `["source.organizeImports"]` |
 
 ## Project and LSP root selection
@@ -308,3 +309,39 @@ use-grammars = { except = [ "yaml", "json" ] }
 When omitted, all grammars are fetched and built.
 
 [treesitter-language-injection]: https://tree-sitter.github.io/tree-sitter/3-syntax-highlighting.html#language-injection
+
+## Runnables
+
+Runnables are code a code lens (`▶ Run` above it, see
+[`editor.code-lens`](./editor.md#editorcode-lens-section)) can run: a script's main block, a
+test. The language's `runnables.scm` query finds them: each pattern captures the node as
+`@run.<kind>` and may capture its name as `@name`. The `runnables` key of the language says what
+each kind runs. Python's are:
+
+```toml
+[[language]]
+name = "python"
+runnables = { main = "python3 {file}", test = "python3 -m pytest {file}::{path}" }
+```
+
+Which runs `if __name__ == "__main__":` blocks and `test*` functions. To use the project's
+environment with `uv`, override them in your `languages.toml`:
+
+```toml
+[[language]]
+name = "python"
+runnables = { main = "uv run {file}", test = "uv run pytest {file}::{path}" }
+```
+
+The commands run with the shell (`editor.shell`) in the workspace root, and can use:
+
+| Variable | Value |
+| --- | --- |
+| `{file}` | The file's path |
+| `{dir}` | The file's directory |
+| `{root}` | The workspace root |
+| `{name}` | The runnable's `@name` |
+| `{path}` | The names of the definitions (from `tags.scm`) enclosing the runnable and its own, joined by `::`: `TestShapes::test_area` |
+| `{line}` | The runnable's line, from 1 |
+
+Paths and names are quoted for the shell.

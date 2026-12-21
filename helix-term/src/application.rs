@@ -1171,6 +1171,14 @@ impl Application {
                         let result = self.handle_show_document(params, offset_encoding);
                         Ok(json!(result))
                     }
+                    Ok(MethodCall::CodeLensRefresh) => {
+                        let server_id = language_server!().id();
+                        handlers::code_lens::request_code_lenses_for_server(
+                            &mut self.editor,
+                            server_id,
+                        );
+                        Ok(serde_json::Value::Null)
+                    }
                     Ok(MethodCall::WorkspaceDiagnosticRefresh) => {
                         let server_id = language_server!().id();
                         handlers::diagnostics::request_all_document_diagnostics_for_language_server(

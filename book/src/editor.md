@@ -466,6 +466,26 @@ of item, its label with the typed characters highlighted, and its type or signat
 | `detail` | Show the type or signature of items after their label | `true` |
 | `max-width` | Maximum width of the menu | `60` |
 
+### `[editor.code-lens]` Section
+
+Code lenses are actions shown on a line of their own above the code they are about: `▶ Run`
+above a script's main block or a test ([runnables](./languages.md#runnables)), and those of
+language servers, like rust-analyzer's `▶︎ Run Test` and `3 implementations`. Run the one of the
+cursor's line with `Space` `l` (choosing among several), or click it.
+
+Commands run in the `[run]` buffer, which opens in a split below and gets the output as it
+comes, then the exit status; a new run stops the previous one. Programs that read their input
+need a terminal: set `terminal`.
+
+| Key | Description | Default |
+| --- | --- | --- |
+| `enable` | Show code lenses | `true` |
+| `lsp` | Also show the language servers' lenses (not only runnables) | `true` |
+| `terminal` | Run commands in a terminal instead: the program and arguments the shell and command are added to, like `["tmux", "split-window", "-h"]` or `["ghostty", "-e"]` | `[]` |
+
+Lenses are asked for when a file opens, when a language server asks for it, and once typing
+pauses after an edit. Their style is `ui.virtual.code-lens`.
+
 ### `[editor.sticky-scroll]` Section
 
 Keeps the first lines of the definitions (functions, classes, `impl` blocks, ...) that enclose

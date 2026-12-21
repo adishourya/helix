@@ -106,6 +106,10 @@ pub struct LanguageConfiguration {
     pub persistent_diagnostic_sources: Vec<String>,
     /// Overrides the `editor.rainbow-brackets` config key for the language.
     pub rainbow_brackets: Option<bool>,
+    /// The shell commands code lenses run, by the kinds of `runnables.scm` (`main = "python
+    /// {file}"`). See the book for the variables they can use.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub runnables: HashMap<String, String>,
 }
 
 impl LanguageConfiguration {
@@ -324,6 +328,7 @@ pub enum LanguageServerFeature {
     InlayHints,
     DocumentColors,
     CallHierarchy,
+    CodeLens,
 }
 
 impl Display for LanguageServerFeature {
@@ -351,6 +356,7 @@ impl Display for LanguageServerFeature {
             InlayHints => "inlay-hints",
             DocumentColors => "document-colors",
             CallHierarchy => "call-hierarchy",
+            CodeLens => "code-lens",
         };
         write!(f, "{feature}",)
     }

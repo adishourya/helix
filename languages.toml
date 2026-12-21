@@ -1179,6 +1179,7 @@ comment-token = "#"
 language-servers = ["ty", "ruff", "jedi", "pylsp", "zuban"]
 # TODO: pyls needs utf-8 offsets
 indent = { tab-width = 4, unit = "    " }
+runnables = { main = "python3 {file}", test = "python3 -m pytest {file}::{path}" }
 
 [[grammar]]
 name = "python"

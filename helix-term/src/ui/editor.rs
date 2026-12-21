@@ -284,6 +284,12 @@ impl EditorView {
         {
             decorations.add_decoration(outputs);
         }
+        // Last: a lens row goes right above its line, after what the line before has below it.
+        if config.code_lens.enable {
+            if let Some(lenses) = text_decorations::code_lens::CodeLenses::new(doc, view, theme) {
+                decorations.add_decoration(lenses);
+            }
+        }
         // Don't flag the whitespace the user is typing as trailing.
         let trailing_whitespace_exempt_line = (is_focused && editor.mode() == Mode::Insert)
             .then(|| doc.text().char_to_line(primary_cursor));
@@ -1055,6 +1061,46 @@ impl EditorView {
         }
     }
 
+    /// The code lens drawn at a screen position.
+    fn code_lens_at(
+        editor: &Editor,
+        row: u16,
+        column: u16,
+    ) -> Option<helix_view::code_lens::CodeLens> {
+        use text_decorations::code_lens::{lens_at_column, lens_rows};
+        if !editor.config().code_lens.enable {
+            return None;
+        }
+        let (view, _) = editor.tree.views().find(|(view, _)| {
+            let area = view.area;
+            (area.left()..area.right()).contains(&column)
+                && (area.top()..area.bottom()).contains(&row)
+        })?;
+        let doc = &editor.documents[&view.doc];
+        if doc.code_lenses.is_empty() {
+            return None;
+        }
+        let inner = view.inner_area(doc);
+        if !(inner.left()..inner.right()).contains(&column)
+            || !(inner.top()..inner.bottom()).contains(&row)
+        {
+            return None;
+        }
+        let text = doc.text().slice(..);
+        let horizontal_offset = doc.view_offset(view.id).horizontal_offset;
+        // A lens row is right above the first row of its line.
+        let row_below = row - inner.top() + 1;
+        let lens_row = lens_rows(doc, view).into_iter().find(|lens_row| {
+            lens_row.line > 0
+                && view
+                    .screen_coords_at_pos(doc, text, text.line_to_char(lens_row.line))
+                    .is_some_and(|pos| pos.row == row_below as usize)
+        })?;
+        let col =
+            ((column - inner.left()) as usize + horizontal_offset).checked_sub(lens_row.indent)?;
+        lens_at_column(&lens_row, &doc.code_lenses, col).map(|i| doc.code_lenses[i].clone())
+    }
+
     pub fn render_gutter<'d>(
         editor: &'d Editor,
         doc: &'d Document,
@@ -1754,6 +1800,13 @@ impl EditorView {
         match kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 let editor = &mut cxt.editor;
+
+                if modifiers.is_empty() {
+                    if let Some(lens) = Self::code_lens_at(editor, row, column) {
+                        commands::code_lens::run_lens(editor, lens);
+                        return EventResult::Consumed(None);
+                    }
+                }
 
                 if let Some((pos, view_id)) = pos_and_view(editor, row, column, true) {
                     self.focus_view(editor, view_id);

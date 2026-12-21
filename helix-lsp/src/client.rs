@@ -400,6 +400,7 @@ impl Client {
                         | ColorProviderCapability::Options(_)
                 )
             ),
+            LanguageServerFeature::CodeLens => capabilities.code_lens_provider.is_some(),
             LanguageServerFeature::CallHierarchy => matches!(
                 capabilities.call_hierarchy_provider,
                 Some(
@@ -636,6 +637,9 @@ impl Client {
                     diagnostic: Some(lsp::DiagnosticWorkspaceClientCapabilities {
                         refresh_support: Some(true),
                     }),
+                    code_lens: Some(lsp::CodeLensWorkspaceClientCapabilities {
+                        refresh_support: Some(true),
+                    }),
                     ..Default::default()
                 }),
                 text_document: Some(lsp::TextDocumentClientCapabilities {
@@ -671,6 +675,9 @@ impl Client {
                     type_definition: goto,
                     implementation: goto,
                     color_provider: Some(lsp::DocumentColorClientCapabilities {
+                        dynamic_registration: Some(false),
+                    }),
+                    code_lens: Some(lsp::CodeLensClientCapabilities {
                         dynamic_registration: Some(false),
                     }),
                     hover: Some(lsp::HoverClientCapabilities {
@@ -777,7 +784,13 @@ impl Client {
                     ]),
                     ..Default::default()
                 }),
-                ..Default::default()
+                // The client-side commands of code lenses helix runs itself (rust-analyzer only
+                // sends lenses for the commands a client lists here).
+                experimental: Some(serde_json::json!({
+                    "commands": {
+                        "commands": ["rust-analyzer.runSingle", "rust-analyzer.showReferences"],
+                    },
+                })),
             },
             trace: None,
             client_info: Some(lsp::ClientInfo {
@@ -1295,6 +1308,36 @@ impl Client {
         };
 
         Some(self.call::<lsp::request::DocumentColor>(params))
+    }
+
+    pub fn text_document_code_lens(
+        &self,
+        text_document: lsp::TextDocumentIdentifier,
+    ) -> Option<impl Future<Output = Result<Option<Vec<lsp::CodeLens>>>>> {
+        if !self.supports_feature(LanguageServerFeature::CodeLens) {
+            return None;
+        }
+        let params = lsp::CodeLensParams {
+            text_document,
+            work_done_progress_params: lsp::WorkDoneProgressParams::default(),
+            partial_result_params: lsp::PartialResultParams::default(),
+        };
+        Some(self.call::<lsp::request::CodeLensRequest>(params))
+    }
+
+    /// Resolves a lens' command, if the server resolves lenses.
+    pub fn resolve_code_lens(
+        &self,
+        lens: lsp::CodeLens,
+    ) -> Option<impl Future<Output = Result<lsp::CodeLens>>> {
+        let resolves = self
+            .capabilities
+            .get()?
+            .code_lens_provider
+            .as_ref()?
+            .resolve_provider
+            .unwrap_or(false);
+        resolves.then(|| self.call::<lsp::request::CodeLensResolve>(lens))
     }
 
     pub fn text_document_document_link(

@@ -11,6 +11,7 @@ pub use notebook::{CellMarkers, CellOutputs};
 pub use rows::{output_row_style, CommentRows};
 
 pub mod blame;
+pub mod code_lens;
 mod diagnostics;
 mod notebook;
 mod rows;

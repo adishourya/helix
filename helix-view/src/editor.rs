@@ -90,6 +90,27 @@ where
     )
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
+pub struct CodeLensConfig {
+    pub enable: bool,
+    /// Show the language servers' lenses, not only runnables.
+    pub lsp: bool,
+    /// Run commands in a terminal rather than in helix's `[run]` buffer: the program and
+    /// arguments the shell command is appended to, e.g. `["tmux", "split-window", "-h"]`.
+    pub terminal: Vec<String>,
+}
+
+impl Default for CodeLensConfig {
+    fn default() -> Self {
+        Self {
+            enable: true,
+            lsp: true,
+            terminal: Vec::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
 pub struct StickyScrollConfig {
@@ -424,6 +445,8 @@ pub struct Config {
     /// Pin the first lines of the functions, classes, ... enclosing the top of a view over its
     /// first rows.
     pub sticky_scroll: StickyScrollConfig,
+    /// Actions shown above lines: language servers' code lenses and runnables.
+    pub code_lens: CodeLensConfig,
     /// Show a scrollbar on the right of each view. Defaults to false.
     pub scrollbar: bool,
     /// Jupyter notebooks and `# %%` cells.
@@ -1496,6 +1519,7 @@ impl Default for Config {
             auto_reload: AutoReload::default(),
             breadcrumbs: false,
             sticky_scroll: StickyScrollConfig::default(),
+            code_lens: CodeLensConfig::default(),
             scrollbar: false,
             notebook: NotebookConfig::default(),
             completion_menu: CompletionMenuConfig::default(),

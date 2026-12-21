@@ -248,6 +248,9 @@ pub struct Document {
     pub code_action_controllers: HashMap<ViewId, TaskController>,
     pub pull_diagnostic_controller: TaskController,
     pub document_link_controller: TaskController,
+    /// Code lenses (LSP ones and runnables), sorted by position.
+    pub code_lenses: Vec<crate::code_lens::CodeLens>,
+    pub code_lens_controller: TaskController,
 
     /// When fetching blame on-demand, if this field is `true` we request the blame for this document again
     pub is_blame_potentially_out_of_date: bool,
@@ -857,6 +860,8 @@ impl Document {
             previous_diagnostic_ids: HashMap::new(),
             pull_diagnostic_controller: TaskController::new(),
             document_link_controller: TaskController::new(),
+            code_lenses: Vec::new(),
+            code_lens_controller: TaskController::new(),
         }
     }
 

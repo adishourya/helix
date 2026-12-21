@@ -44,6 +44,7 @@ pub struct LanguageData {
     textobject_query: OnceLock<Option<TextObjectQuery>>,
     tag_query: OnceLock<Option<TagQuery>>,
     rainbow_query: OnceLock<Option<RainbowQuery>>,
+    runnable_query: OnceLock<Option<RunnableQuery>>,
 }
 
 impl LanguageData {
@@ -55,6 +56,7 @@ impl LanguageData {
             textobject_query: OnceLock::new(),
             tag_query: OnceLock::new(),
             rainbow_query: OnceLock::new(),
+            runnable_query: OnceLock::new(),
         }
     }
 
@@ -192,6 +194,39 @@ impl LanguageData {
             .get_or_init(|| {
                 let grammar = self.syntax_config(loader)?.grammar;
                 Self::compile_tag_query(grammar, &self.config)
+                    .map_err(|err| {
+                        log::error!("{err}");
+                    })
+                    .ok()
+                    .flatten()
+            })
+            .as_ref()
+    }
+
+    /// Compiles the runnables.scm query for a language: what code lenses can run (a script's
+    /// main block, tests, ...), see [`RunnableQuery`].
+    /// This function should only be used by this module or the xtask crate.
+    pub fn compile_runnable_query(
+        grammar: Grammar,
+        config: &LanguageConfiguration,
+    ) -> Result<Option<RunnableQuery>> {
+        let name = &config.language_id;
+        let text = read_query(name, "runnables.scm");
+        if text.is_empty() {
+            return Ok(None);
+        }
+        let query = Query::new(grammar, &text, |_pattern, predicate| {
+            Err(InvalidPredicateError::unknown(predicate))
+        })
+        .with_context(|| format!("Failed to compile runnables.scm query for '{name}'"))?;
+        Ok(Some(RunnableQuery { query }))
+    }
+
+    fn runnable_query(&self, loader: &Loader) -> Option<&RunnableQuery> {
+        self.runnable_query
+            .get_or_init(|| {
+                let grammar = self.syntax_config(loader)?.grammar;
+                Self::compile_runnable_query(grammar, &self.config)
                     .map_err(|err| {
                         log::error!("{err}");
                     })
@@ -418,6 +453,10 @@ impl Loader {
 
     pub fn tag_query(&self, lang: Language) -> Option<&TagQuery> {
         self.language(lang).tag_query(self)
+    }
+
+    pub fn runnable_query(&self, lang: Language) -> Option<&RunnableQuery> {
+        self.language(lang).runnable_query(self)
     }
 
     fn rainbow_query(&self, lang: Language) -> Option<&RainbowQuery> {
@@ -650,6 +689,21 @@ impl Syntax {
             &self.inner,
             source,
             |lang| loader.tag_query(lang).map(|q| &q.query),
+            range,
+        )
+    }
+
+    /// The matches of the languages' `runnables.scm` queries in `range`.
+    pub fn runnables<'a>(
+        &'a self,
+        source: RopeSlice<'a>,
+        loader: &'a Loader,
+        range: impl RangeBounds<u32>,
+    ) -> QueryMatchIter<'a, 'a, impl FnMut(Language) -> Option<&'a Query> + 'a, ()> {
+        QueryMatchIter::new(
+            &self.inner,
+            source,
+            |lang| loader.runnable_query(lang).map(|q| &q.query),
             range,
         )
     }
@@ -1098,6 +1152,14 @@ impl TextObjectQuery {
 
 #[derive(Debug)]
 pub struct TagQuery {
+    pub query: Query,
+}
+
+/// The `runnables.scm` query of a language. Each pattern captures the node that can be run as
+/// `@run.<kind>` (e.g. `@run.main`, `@run.test`), where `<kind>` names the command in the
+/// language's `runnables` table, and optionally its name as `@name`.
+#[derive(Debug)]
+pub struct RunnableQuery {
     pub query: Query,
 }
 

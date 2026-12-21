@@ -694,6 +694,14 @@ impl View {
             }
         }
 
+        // Before the notebook's outputs: the lens row goes right above its line, below the
+        // outputs of the cell before.
+        if config.code_lens.enable && !doc.code_lenses.is_empty() {
+            text_annotations.add_line_annotation(Box::new(
+                crate::code_lens::CodeLensAnnotations::new(&doc.code_lenses, doc.text().slice(..)),
+            ));
+        }
+
         if let Some(notebook) = &doc.notebook {
             let placements = notebook.placements(
                 doc.text().slice(..),

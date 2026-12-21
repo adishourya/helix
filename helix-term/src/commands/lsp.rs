@@ -912,6 +912,22 @@ impl Display for ApplyEditErrorKind {
 }
 
 /// Precondition: `locations` should be non-empty.
+/// Jumps to the location, or shows them in a picker (for `showReferences` commands).
+pub(crate) fn show_locations(
+    editor: &mut Editor,
+    compositor: &mut Compositor,
+    locations: Vec<lsp::Location>,
+    offset_encoding: OffsetEncoding,
+) {
+    let locations: Vec<_> = locations
+        .into_iter()
+        .filter_map(|location| lsp_location_to_location(location, offset_encoding))
+        .collect();
+    if !locations.is_empty() {
+        goto_impl(editor, compositor, locations);
+    }
+}
+
 fn goto_impl(editor: &mut Editor, compositor: &mut Compositor, locations: Vec<Location>) {
     let cwdir = helix_stdx::env::current_working_dir();
 
