@@ -495,7 +495,7 @@ pauses after an edit. Their style is `ui.virtual.code-lens`.
 | Item | Shows |
 | --- | --- |
 | `search` | `search`: click it for a menu of the searches: in the current buffer (`/`), in the open buffers (`global_search_buffers`, their text as it is, unsaved changes included) and in the project (`Space` `/`) |
-| `fps` | The frames helix drew in the last second. Helix draws only when something changes, so when it is idle the last busy rate stays, dimmed |
+| `fps` | The frames helix drew in the last second. Helix draws only when something changes, so it shows `0 fps` (dimmed) when idle. The redraws that update the number aren't counted |
 | `size` | The size of the current buffer's text, unsaved changes included (`840 KB`, `1.2 MB`) |
 
 ```toml
@@ -667,30 +667,27 @@ There are currently no options for this section.
 
 #### `[editor.gutters.fold]` Section
 
-The `fold` gutter option shows `⌄` next to lines that start a foldable code block
-and `›` next to folded blocks. Clicking the indicator folds/unfolds the block.
+The `fold` gutter option shows `›` next to folded blocks and is blank elsewhere, so it doubles
+as a spacer. Set `foldable` (e.g. to `"⌄"`) to also mark the lines that start a foldable code
+block; finding those costs a little per visible line. Clicking the indicator folds/unfolds the block.
 Foldable blocks are computed from the tree-sitter syntax tree, or from indentation
 for files without a grammar. Folds can also be toggled with `za` (see the
 [view mode keymap](./keymap.md#view-mode)), and `zf` folds the selected lines.
 Moving the cursor character- or line-wise skips over folded blocks, while anything else
 that places a cursor inside a fold (a search, a jump, `goto_line`, ...) opens that fold.
 
-Without a `fold` gutter, the last `spacer` of the layout shows `›` on folded lines (and
-nothing on the others), so folds stay visible in a quiet gutter:
-`["diff", "line-numbers", "gutter-line", "spacer"]`.
-
 The `fold` gutter is not shown by default. To enable it, add `fold` to the gutter layout,
-for example in place of the spacer after the line numbers:
+for example after a `gutter-line`:
 
 ```toml
-[editor.gutters]
-layout = ["diagnostics", "spacer", "line-numbers", "fold", "diff"]
+[editor]
+gutters = ["diff", "line-numbers", "spacer", "gutter-line", "fold"]
 ```
 
 | Key        | Description                                   | Default |
 | ---        | ---                                           | ---     |
-| `foldable` | Symbol shown for lines that can be folded     | `"⌄"`   |
-| `folded`   | Symbol shown for folded lines (also in the spacer) | `"›"`   |
+| `foldable` | Symbol shown for lines that can be folded (none: blank) | `""`    |
+| `folded`   | Symbol shown for folded lines                 | `"›"`   |
 
 The gutter is as wide as the widest symbol.
 

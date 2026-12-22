@@ -128,21 +128,31 @@ async fn gutter_line_sits_where_the_layout_puts_it() -> anyhow::Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_spacer_after_the_gutter_line_marks_folded_lines() -> anyhow::Result<()> {
+async fn the_fold_gutter_is_blank_until_something_is_folded() -> anyhow::Result<()> {
     let layout = vec![
         GutterType::Diff,
         GutterType::LineNumbers,
-        GutterType::GutterLine,
         GutterType::Spacer,
+        GutterType::GutterLine,
+        GutterType::Fold,
     ];
+    let text = "fn a() {\n    x\n    y\n}\nfn z() {}\n";
+    // Nothing folded: `fn a() {` starts a foldable block, but the column stays blank.
+    let s = screen_after(config(false, layout.clone()), ".rs", text, None).await?;
+    assert_eq!(
+        char_at(&s.lines[1], s.text_x - 2),
+        Some('│'),
+        "{:?}",
+        s.lines[1]
+    );
+    assert_eq!(
+        char_at(&s.lines[1], s.text_x - 1),
+        Some(' '),
+        "{:?}",
+        s.lines[1]
+    );
     // Fold `fn a() {`: the line after it is then `z`.
-    let s = screen_after(
-        config(false, layout),
-        ".rs",
-        "fn a() {\n    x\n    y\n}\nfn z() {}\n",
-        Some("za"),
-    )
-    .await?;
+    let s = screen_after(config(false, layout), ".rs", text, Some("za")).await?;
     assert_eq!(
         char_at(&s.lines[1], s.text_x - 2),
         Some('│'),

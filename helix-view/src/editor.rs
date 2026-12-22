@@ -231,17 +231,17 @@ where
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
 pub struct GutterFoldConfig {
-    /// Symbol shown next to lines that start a foldable block. Defaults to `⌄`.
+    /// Symbol shown next to lines that start a foldable block. Defaults to none: the gutter is
+    /// blank until something is folded.
     pub foldable: String,
-    /// Symbol shown next to folded blocks (in the `fold` gutter, or else in the last spacer).
-    /// Defaults to `›`.
+    /// Symbol shown next to folded blocks. Defaults to `›`.
     pub folded: String,
 }
 
 impl Default for GutterFoldConfig {
     fn default() -> Self {
         Self {
-            foldable: "⌄".to_owned(),
+            foldable: String::new(),
             folded: "›".to_owned(),
         }
     }

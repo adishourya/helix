@@ -1159,8 +1159,8 @@ impl EditorView {
         let gutter_style_virtual = theme.get("ui.gutter.virtual");
         let gutter_selected_style_virtual = theme.get("ui.gutter.selected.virtual");
 
-        for (index, gutter_type) in view.gutters().iter().enumerate() {
-            let mut gutter = gutter_type.style_at(index, editor, doc, view, theme, is_focused);
+        for gutter_type in view.gutters() {
+            let mut gutter = gutter_type.style(editor, doc, view, theme, is_focused);
             let width = gutter_type.width(view, doc);
             // avoid lots of small allocations by reusing a text buffer for each line
             let mut text = String::with_capacity(width);
@@ -2359,13 +2359,15 @@ impl Component for EditorView {
             let info = &config.bufferline_info;
             if !info.is_empty() {
                 self.bufferline_search =
-                    crate::ui::bufferline_info::render(cx.editor, info, fps, row, surface)
+                    crate::ui::bufferline_info::render(cx.editor, info, fps.0, row, surface)
                         .map(|columns| (row.y, columns));
-                // Draw once more when the second is over, to show the rate as idle.
-                if fps.1 && info.contains(&helix_view::editor::BufferlineInfo::Fps) {
-                    cx.editor.request_redraw_at(
-                        tokio::time::Instant::now() + std::time::Duration::from_millis(1050),
-                    );
+                // Draw again as frames leave the last second, until the rate is 0.
+                if let (Some(at), true) = (
+                    fps.1,
+                    info.contains(&helix_view::editor::BufferlineInfo::Fps),
+                ) {
+                    cx.editor
+                        .request_redraw_at(tokio::time::Instant::from_std(at));
                 }
             }
         }

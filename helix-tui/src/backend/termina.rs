@@ -210,7 +210,10 @@ impl TerminaBackend {
             log::debug!("Failed to detect terminal capabilities within {poll_duration:?}. Using default capabilities only");
         }
 
-        capabilities.extended_underlines |= config.force_enable_extended_underlines;
+        capabilities.extended_underlines |= config.force_enable_extended_underlines
+            // runeterm (and Ghostty, as runeterm's spooky sessions name themselves) draw
+            // underline colors and styles, but libghostty-vt's DECRPSS reply leaves them out.
+            || matches!(term_program().as_deref(), Some("runeterm" | "ghostty"));
 
         let mut reset_cursor_command = String::new();
         if let Ok(t) = termini::TermInfo::from_env() {

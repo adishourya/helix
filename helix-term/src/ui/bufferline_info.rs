@@ -2,7 +2,7 @@
 //!
 //! - `search` opens a menu of the searches: in the buffer, in the open buffers, in the project.
 //! - fps: the frames helix drew in the last second. Helix draws only when something changes, so
-//!   once it is idle the last busy value stays, dimmed.
+//!   idle it falls to 0 (dimmed). The redraws that update the number aren't counted.
 //! - size: the current buffer's text, unsaved changes included.
 
 use std::cell::Cell;
@@ -20,35 +20,47 @@ use crate::compositor::{Component, Context, Event, EventResult};
 use crate::ui::{self, menu::Item};
 
 const SEPARATOR: &str = " · ";
-/// Fewer frames than this in the last second is idle, not a frame rate.
-const BUSY_FRAMES: usize = 3;
 const WINDOW: Duration = Duration::from_secs(1);
+/// How often the rate is redrawn while it is falling back to 0 with nothing else drawing.
+const REFRESH: Duration = Duration::from_millis(250);
+/// A frame this soon after a refresh was due is that refresh.
+const REFRESH_SLACK: Duration = Duration::from_millis(60);
 
 #[derive(Debug, Default)]
 pub struct FrameCounter {
     frames: VecDeque<Instant>,
-    /// The frame rate of the last busy second.
-    last_busy: Option<usize>,
+    /// When the counter asked to be redrawn, to update the rate it shows.
+    refresh: Option<Instant>,
 }
 
 impl FrameCounter {
-    /// Counts a frame drawn at `now`; gives the frame rate to show and whether it is live.
-    pub fn frame(&mut self, now: Instant) -> (Option<usize>, bool) {
-        self.frames.push_back(now);
+    /// Counts a frame drawn at `now`, unless it is the counter's own refresh. Gives the frames
+    /// drawn in the last second, and when to draw again to show it falling (None once it is 0).
+    pub fn frame(&mut self, now: Instant) -> (usize, Option<Instant>) {
+        let own = self
+            .refresh
+            .is_some_and(|due| now >= due && now - due < REFRESH_SLACK);
+        if self.refresh.is_some_and(|due| now >= due) {
+            self.refresh = None;
+        }
+        if !own {
+            self.frames.push_back(now);
+        }
         while self
             .frames
             .front()
-            .is_some_and(|t| now.duration_since(*t) > WINDOW)
+            .is_some_and(|t| now.duration_since(*t) >= WINDOW)
         {
             self.frames.pop_front();
         }
-        let count = self.frames.len();
-        if count >= BUSY_FRAMES {
-            self.last_busy = Some(count);
-            (Some(count), true)
-        } else {
-            (self.last_busy, false)
+        let next = self.frames.front().map(|oldest| {
+            // When the oldest frame leaves the window, but not more often than every REFRESH.
+            (*oldest + WINDOW).max(now + REFRESH)
+        });
+        if next.is_some() {
+            self.refresh = next;
         }
+        (self.frames.len(), next)
     }
 }
 
@@ -75,7 +87,7 @@ pub fn format_size(bytes: usize) -> String {
 pub fn render(
     editor: &Editor,
     items: &[BufferlineInfo],
-    fps: (Option<usize>, bool),
+    fps: usize,
     row: Rect,
     surface: &mut Surface,
 ) -> Option<std::ops::Range<u16>> {
@@ -94,9 +106,8 @@ pub fn render(
         .map(|item| match item {
             BufferlineInfo::Search => ("search".to_string(), style, true),
             BufferlineInfo::Fps => {
-                let (rate, live) = fps;
-                let text = rate.map_or_else(|| "– fps".to_string(), |rate| format!("{rate} fps"));
-                (text, if live { style } else { idle }, false)
+                let text = format!("{fps} fps");
+                (text, if fps > 0 { style } else { idle }, false)
             }
             BufferlineInfo::Size => {
                 let doc = doc!(editor, &view!(editor).doc);
@@ -261,21 +272,30 @@ mod test {
     }
 
     #[test]
-    fn idle_keeps_the_last_busy_rate() {
+    fn idle_falls_to_zero_without_counting_its_own_redraws() {
         let mut counter = FrameCounter::default();
         let start = Instant::now();
-        assert_eq!(counter.frame(start), (None, false));
-        for i in 1..60 {
-            counter.frame(start + Duration::from_millis(i * 16));
+        // Scrolling: 60 frames in a second.
+        let mut next = None;
+        for i in 0..60 {
+            let (count, n) = counter.frame(start + Duration::from_millis(i * 16));
+            assert_eq!(count, i as usize + 1);
+            next = n;
         }
-        assert_eq!(
-            counter.frame(start + Duration::from_millis(960)),
-            (Some(61), true)
-        );
-        // A key press two seconds later: one frame, so idle; the busy rate stays.
-        assert_eq!(
-            counter.frame(start + Duration::from_secs(3)),
-            (Some(61), false)
-        );
+        // Then nothing but the counter's own redraws, at the times it asks for.
+        let mut shown = Vec::new();
+        while let Some(at) = next {
+            let (count, n) = counter.frame(at);
+            shown.push(count);
+            next = n;
+            assert!(shown.len() < 20, "never settles: {shown:?}");
+        }
+        assert_eq!(shown.last(), Some(&0));
+        assert!(shown.windows(2).all(|w| w[0] >= w[1]), "{shown:?}");
+        // About four redraws to get there, not one per frame that left the window.
+        assert!(shown.len() <= 6, "{shown:?}");
+        // A key press long after: one frame.
+        let (count, _) = counter.frame(start + Duration::from_secs(10));
+        assert_eq!(count, 1);
     }
 }
