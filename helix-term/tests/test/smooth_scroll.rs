@@ -80,3 +80,62 @@ async fn animation_redraws_for_its_duration() -> anyhow::Result<()> {
     assert_eq!(instant, animated);
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_that_slides_gets_told_what_scrolled() -> anyhow::Result<()> {
+    let file = temp_file_with_contents("line\n".repeat(500))?;
+    let mut app = app(
+        &file,
+        SmoothScroll {
+            enable: true,
+            duration: 150,
+        },
+    )?;
+    app.editor.terminal_scroll_hints = true;
+    // (hint expected, top line after C-d, half a view)
+    let seen = std::cell::RefCell::new((String::new(), 0, 0));
+    test_key_sequences(
+        &mut app,
+        vec![
+            (Some("<esc>"), None),
+            (
+                Some("<C-d>"),
+                Some(&|app| {
+                    let (view, doc) = helix_view::current_ref!(app.editor);
+                    let inner = view.inner_area(doc);
+                    let half = inner.height as usize / 2;
+                    let left = inner.x - view.gutter_offset(doc);
+                    let text = doc.text().slice(..);
+                    let top = text.char_to_line(doc.view_offset(view.id).anchor);
+                    // One hint for the C-d: the gutter and text, moved up as far as the view
+                    // did, over about the configured time (a bit less than half a view).
+                    let expected = format!(
+                        "\x1b]7701;{};{};{};{};{};",
+                        inner.top(),
+                        inner.bottom(),
+                        left,
+                        inner.right(),
+                        top
+                    );
+                    *seen.borrow_mut() = (expected, top, half);
+                }),
+            ),
+        ],
+        false,
+    )
+    .await?;
+    let raw = String::from_utf8(app.take_terminal_raw())?;
+    let (expected, top, half) = seen.into_inner();
+    assert!(raw.contains(&expected), "{raw:?} should have {expected:?}");
+    assert_eq!(raw.matches("\x1b]7701;").count(), 1, "{raw:?}");
+    // No row-by-row animation: the view was already where C-d takes it (half a view, less the
+    // scrolloff).
+    assert!(top > half - 10 && top <= half, "{top} {half}");
+    let millis: u32 = raw[raw.find(&expected).unwrap() + expected.len()..]
+        .split('\x07')
+        .next()
+        .unwrap()
+        .parse()?;
+    assert!((130..=150).contains(&millis), "{millis}");
+    Ok(())
+}

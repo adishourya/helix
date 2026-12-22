@@ -117,6 +117,7 @@ impl Application {
         let backend = TestBackend::new(120, 150);
 
         let theme_mode = backend.get_theme_mode();
+        let scroll_hints = backend.supports_scroll_hints();
         let mut terminal = Terminal::new(backend)?;
         let area = terminal.size();
         let mut compositor = Compositor::new(area);
@@ -133,6 +134,7 @@ impl Application {
             workspace_trust,
         );
         Self::load_configured_theme(&mut editor, &config.load(), &mut terminal, theme_mode);
+        editor.terminal_scroll_hints = scroll_hints;
 
         let keys = Box::new(Map::new(Arc::clone(&config), |config: &Config| {
             &config.keys
@@ -265,6 +267,12 @@ impl Application {
         self.terminal.backend().buffer()
     }
 
+    /// The escape sequences written as they are since last asked, for tests.
+    #[cfg(feature = "integration")]
+    pub fn take_terminal_raw(&mut self) -> Vec<u8> {
+        self.terminal.backend_mut().take_raw()
+    }
+
     async fn render(&mut self) {
         if self.compositor.full_redraw {
             self.terminal.clear().expect("Cannot clear the terminal");
@@ -291,6 +299,13 @@ impl Application {
         let surface = self.terminal.current_buffer_mut();
 
         self.compositor.render(area, surface, &mut cx);
+        let scroll_hints = self
+            .editor
+            .scroll_hints
+            .drain(..)
+            .map(|(_, hint)| hint)
+            .collect();
+        self.terminal.set_scroll_hints(scroll_hints);
         let (pos, kind) = self.compositor.cursor(area, &self.editor);
         // reset cursor cache
         self.editor.cursor_cache.reset();

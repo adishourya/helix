@@ -43,6 +43,9 @@ fn term_program() -> Option<String> {
         Ok(term_program) => Some(term_program),
     }
 }
+/// The private mode a terminal reports to say it understands scroll hints (`OSC 7701`).
+const SCROLL_HINT_MODE: u16 = 7701;
+
 fn vte_version() -> Option<usize> {
     std::env::var("VTE_VERSION").ok()?.parse().ok()
 }
@@ -56,6 +59,8 @@ struct Capabilities {
     /// OSC11 / OSC111 - change the terminal's background color.
     dynamic_background_color: bool,
     theme_mode: Option<theme::Mode>,
+    /// The terminal answered DECRQM 7701: it slides regions a program says it scrolled.
+    scroll_hints: bool,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -120,11 +125,15 @@ impl TerminaBackend {
         // If we only receive the device attributes then we know it is not.
         write!(
             terminal,
-            "{}{}{}{}{}{}{}{}",
+            "{}{}{}{}{}{}{}{}{}",
             // Synchronized output
             Csi::Mode(csi::Mode::QueryDecPrivateMode(csi::DecPrivateMode::Code(
                 csi::DecPrivateModeCode::SynchronizedOutput
             ))),
+            // Scroll hints (runeterm): the terminal slides regions helix scrolled.
+            Csi::Mode(csi::Mode::QueryDecPrivateMode(
+                csi::DecPrivateMode::Unspecified(SCROLL_HINT_MODE)
+            )),
             // Mode 2031 theme updates. Query the current theme.
             Csi::Mode(csi::Mode::QueryTheme),
             // True color and while we're at it, extended underlines:
@@ -161,6 +170,12 @@ impl TerminaBackend {
                         setting: csi::DecModeSetting::Set | csi::DecModeSetting::Reset,
                     })) => {
                         capabilities.synchronized_output = true;
+                    }
+                    Event::Csi(Csi::Mode(csi::Mode::ReportDecPrivateMode {
+                        mode: csi::DecPrivateMode::Unspecified(SCROLL_HINT_MODE),
+                        setting: csi::DecModeSetting::Set | csi::DecModeSetting::Reset,
+                    })) => {
+                        capabilities.scroll_hints = true;
                     }
                     Event::Csi(Csi::Mode(csi::Mode::ReportTheme(mode))) => {
                         capabilities.theme_mode = Some(mode.into());
@@ -628,6 +643,10 @@ impl Backend for TerminaBackend {
 
     fn get_theme_mode(&self) -> Option<theme::Mode> {
         self.capabilities.theme_mode
+    }
+
+    fn supports_scroll_hints(&self) -> bool {
+        self.capabilities.scroll_hints
     }
 
     fn set_background_color(&mut self, color: Option<Color>) -> io::Result<()> {

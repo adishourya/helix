@@ -59,6 +59,10 @@ pub trait Backend {
     fn write_graphics(&mut self, _data: &[u8]) -> io::Result<()> {
         Ok(())
     }
+    /// Whether the terminal slides scrolled regions when told (`OSC 7701`, runeterm).
+    fn supports_scroll_hints(&self) -> bool {
+        false
+    }
     /// The size of a cell in pixels, if the terminal reports its size in pixels.
     fn cell_pixel_size(&self) -> Option<(u16, u16)> {
         None

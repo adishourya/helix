@@ -2318,6 +2318,38 @@ impl Component for EditorView {
         if cx.editor.step_scroll_animations() {
             cx.editor.request_frame();
         }
+        // Scrolls the terminal slides: the gutter and the text move, the pinned sticky lines
+        // over the top of the view don't.
+        if !cx.editor.scroll_hints.is_empty() {
+            let loader = cx.editor.syn_loader.load();
+            let mut hints = std::mem::take(&mut cx.editor.scroll_hints);
+            for (view_id, hint) in &mut hints {
+                let view = cx.editor.tree.get(*view_id);
+                let doc = &cx.editor.documents[&view.doc];
+                let inner = view.inner_area(doc);
+                let gutter = view.gutter_offset(doc);
+                let sticky = if config.sticky_scroll.enable {
+                    crate::ui::sticky::sticky_lines(
+                        doc,
+                        view,
+                        &loader,
+                        config.sticky_scroll.max_lines,
+                    )
+                    .len() as u16
+                } else {
+                    0
+                };
+                let top = inner.y + sticky.min(inner.height);
+                hint.area = Rect::new(
+                    inner.x - gutter,
+                    top,
+                    inner.width + gutter,
+                    inner.bottom() - top,
+                );
+            }
+            hints.retain(|(_, hint)| hint.area.height > 1);
+            cx.editor.scroll_hints = hints;
+        }
 
         let fps = self.frames.frame(std::time::Instant::now());
         self.bufferline_search = None;

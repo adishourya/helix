@@ -400,6 +400,8 @@ enable = true
 duration = 150
 ```
 
+In a terminal that can slide what a program scrolled (such as runeterm), helix tells the terminal which part of the screen scrolled and by how many lines (`OSC 7701`), and the terminal slides it pixel by pixel over the same `duration`, at the display's refresh rate. helix then draws the target position at once instead of stepping through lines. Terminals are asked for this support at startup (`CSI ? 7701 $ p`); others keep the line-by-line animation.
+
 ### `[editor.notebook]` Section
 
 Jupyter notebooks (`.ipynb`) are edited as scripts in the "percent" format, where every cell starts with a `# %%` line and markdown and raw cells are commented out:

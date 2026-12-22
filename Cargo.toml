@@ -1,5 +1,6 @@
 [workspace]
 resolver = "2"
+exclude = ["vendor/termina"]
 members = [
   "helix-core",
   "helix-view",
@@ -72,3 +73,7 @@ repository = "https://github.com/helix-editor/helix"
 homepage = "https://helix-editor.com"
 license = "MPL-2.0"
 rust-version = "1.90"
+
+# termina with DECRPM replies for any mode (see vendor/termina/FORK.md).
+[patch.crates-io]
+termina = { path = "vendor/termina" }

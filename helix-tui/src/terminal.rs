@@ -74,6 +74,8 @@ where
     /// Set to request a full clear. The erase is deferred to the next `flush` so it is emitted
     /// inside the same synchronized-output frame as the repaint to avoid painting blank frames
     force_clear: bool,
+    /// What scrolled in the frame being drawn (see `set_scroll_hints`).
+    scroll_hints: Vec<helix_view::scroll_animation::ScrollHint>,
 }
 
 /// Default terminal size: 80 columns, 24 lines
@@ -115,6 +117,7 @@ where
             cursor_kind: CursorKind::Block,
             viewport: options.viewport,
             force_clear: false,
+            scroll_hints: Vec::new(),
         })
     }
 
@@ -148,6 +151,12 @@ where
 
     pub fn backend_mut(&mut self) -> &mut B {
         &mut self.backend
+    }
+
+    /// Tells the terminal, with the next frame, which regions of it are scrolled versions of the
+    /// last one. Only for a backend that `supports_scroll_hints`.
+    pub fn set_scroll_hints(&mut self, hints: Vec<helix_view::scroll_animation::ScrollHint>) {
+        self.scroll_hints = hints;
     }
 
     /// Obtains a difference between the previous and the current buffer and passes it to the
@@ -201,6 +210,22 @@ where
 
         // One synchronized frame for the whole draw
         self.backend.start_sync()?;
+
+        // What scrolled in this frame, for a terminal that slides it (inside the synchronized
+        // update, so it applies the hint to the complete frame).
+        for hint in std::mem::take(&mut self.scroll_hints) {
+            let area = hint.area;
+            let osc = format!(
+                "\x1b]7701;{};{};{};{};{};{}\x07",
+                area.top(),
+                area.bottom(),
+                area.left(),
+                area.right(),
+                hint.rows,
+                hint.millis
+            );
+            self.backend.write_graphics(osc.as_bytes())?;
+        }
 
         // Draw to stdout
         self.flush()?;

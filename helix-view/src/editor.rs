@@ -1661,6 +1661,10 @@ pub struct Editor {
     /// Documents being saved together and the status to show once they all are, instead of
     /// one "written" message each.
     pub status_after_saves: Option<(Vec<DocumentId>, String)>,
+    /// Whether the terminal slides scrolled regions itself (see `ScrollHint`).
+    pub terminal_scroll_hints: bool,
+    /// The scrolls of this frame, by view, for the terminal (with `terminal_scroll_hints`).
+    pub scroll_hints: Vec<(ViewId, crate::scroll_animation::ScrollHint)>,
 
     pub debug_adapters: dap::registry::Registry,
     pub breakpoints: HashMap<PathBuf, Vec<Breakpoint>>,
@@ -1832,6 +1836,8 @@ impl Editor {
             diagnostics: Diagnostics::new(),
             diff_providers: DiffProviderRegistry::default(),
             status_after_saves: None,
+            terminal_scroll_hints: false,
+            scroll_hints: Vec::new(),
             debug_adapters: dap::registry::Registry::new(),
             breakpoints: HashMap::new(),
             syn_loader,

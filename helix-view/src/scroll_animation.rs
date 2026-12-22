@@ -16,6 +16,16 @@ use helix_core::{
 
 use crate::{graphics::Rect, view::ViewPosition, DocumentId, Editor, ViewId};
 
+/// A region of the screen whose next frame shows it scrolled by `rows` (positive: the content
+/// moved up). Terminals that understand it (runeterm) slide the region there in pixels; helix
+/// then skips its own row-by-row animation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScrollHint {
+    pub area: Rect,
+    pub rows: i32,
+    pub millis: u32,
+}
+
 /// Jumps further than this many view heights only animate the last screen.
 const MAX_ANIMATED_SCREENS: usize = 3;
 
@@ -200,7 +210,21 @@ impl Editor {
                                 }
                                 None => None,
                             };
-                        if let Some((from, rows)) = start.filter(|(_, rows)| rows.abs() >= 2) {
+                        if self.terminal_scroll_hints {
+                            // The terminal slides it: say what moved, and draw the target now.
+                            if let Some((_, rows)) = start.filter(|(_, rows)| *rows != 0) {
+                                self.scroll_hints.push((
+                                    view.id,
+                                    ScrollHint {
+                                        area,
+                                        rows: rows as i32,
+                                        millis: duration_for(duration, rows, height).as_millis()
+                                            as u32,
+                                    },
+                                ));
+                            }
+                        } else if let Some((from, rows)) = start.filter(|(_, rows)| rows.abs() >= 2)
+                        {
                             anims.active.insert(
                                 view.id,
                                 Animation {

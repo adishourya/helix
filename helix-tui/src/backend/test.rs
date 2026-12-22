@@ -15,6 +15,8 @@ pub struct TestBackend {
     height: u16,
     cursor: bool,
     pos: (u16, u16),
+    /// Escape sequences written as they are (`write_graphics`), for tests to read.
+    raw: Vec<u8>,
 }
 
 /// Returns a string representation of the given buffer for debugging purpose.
@@ -54,11 +56,17 @@ impl TestBackend {
             buffer: Buffer::empty(Rect::new(0, 0, width, height)),
             cursor: false,
             pos: (0, 0),
+            raw: Vec::new(),
         }
     }
 
     pub fn buffer(&self) -> &Buffer {
         &self.buffer
+    }
+
+    /// The escape sequences written as they are, since the last `take_raw`.
+    pub fn take_raw(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.raw)
     }
 
     pub fn resize(&mut self, width: u16, height: u16) {
@@ -107,6 +115,11 @@ impl TestBackend {
 }
 
 impl Backend for TestBackend {
+    fn write_graphics(&mut self, data: &[u8]) -> io::Result<()> {
+        self.raw.extend_from_slice(data);
+        Ok(())
+    }
+
     fn claim(&mut self) -> Result<(), io::Error> {
         Ok(())
     }
