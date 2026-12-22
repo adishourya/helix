@@ -62,7 +62,7 @@
 | `undercurl` | Whether to override automatic detection of terminal undercurl support in the event of a false negative | `false` |
 | `rulers` | List of column positions at which to display the rulers. Can be overridden by language specific `rulers` in `languages.toml` file | `[]` |
 | `bufferline` | Renders a line at the top of the editor displaying open buffers. Can be `always`, `never` or `multiple` (only shown if more than one buffer is in use) | `"never"` |
-| `fps` | Maximum frames per second for animations (see [`smooth-scroll`](#editorsmooth-scroll-section)) and redraws triggered in the background, such as by language servers. Redraws in response to keypresses are always immediate | `60` |
+| `fps` | Maximum frames per second for animations (see [`smooth-scroll`](#editorsmooth-scroll-section)) and redraws triggered in the background, such as by language servers. Redraws in response to keypresses are always immediate. Set it to your monitor's refresh rate: frames beyond it are never shown | `60` |
 | `scrollbar` | Renders a scrollbar in the last column of each view. Click or drag it with the mouse to scroll. Diagnostics are marked on it in the color of their severity (theme scopes `ui.scrollbar.error`, `.warning`, `.info`, `.hint`, falling back to `error`, `warning`, ...) | `false` |
 | `breadcrumbs` | Renders a line at the top of each view showing the file and the symbols (modules, classes, functions, ...) enclosing the cursor, using the language's `tags.scm` query | `false` |
 | `color-modes` | Whether to color the mode indicator with different colors depending on the mode itself | `false` |
@@ -384,12 +384,12 @@ With `watch` enabled, the operating system reports changes in the directories of
 
 ### `[editor.smooth-scroll]` Section
 
-Animate the view when it jumps by more than one line, e.g. when paging with `Ctrl-d`, jumping with `gg`/`G`, searching with `n` or going to a definition. Since the terminal draws whole lines, the view moves one line at a time, slowing down towards the end. Jumps of more than three screens only animate the last screen. The frame rate is set by [`fps`](#editor-section).
+Animate the view when it jumps by more than one line, e.g. when paging with `Ctrl-d`, jumping with `gg`/`G`, searching with `n` or going to a definition. Since the terminal draws whole lines, the view moves whole lines per frame, slowing down towards the end (easing out gently, so no frame moves much more than the others). Jumps of more than three screens only animate the last screen. The frame rate is set by [`fps`](#editor-section).
 
 | Key | Description | Default |
 |--|--|---------|
 | `enable` | Whether to animate view jumps | `false` |
-| `duration` | Length of the animation in milliseconds | `150` |
+| `duration` | Length of the animation of half a view, in milliseconds. Shorter jumps take less time and longer ones more, with the square root of the distance (from 60% to 160% of it) | `150` |
 
 ```toml
 [editor]

@@ -41,6 +41,8 @@ struct Animation {
     /// Visual lines between `from` and `target`, negative when scrolling up.
     rows: isize,
     start: Instant,
+    /// How long this one takes: longer the further it goes.
+    duration: Duration,
     /// The offset set for the last frame. If the view offset is anything else, the view was
     /// moved by something other than the animation.
     shown: ViewPosition,
@@ -110,8 +112,18 @@ fn offset_by(
     }
 }
 
-fn ease_out_cubic(t: f64) -> f64 {
-    1.0 - (1.0 - t).powi(3)
+/// Starts at once, slows down at the end. Its top speed is twice the average (a cubic one's is
+/// three times), so the rows per frame stay closer to even.
+fn ease_out_quad(t: f64) -> f64 {
+    1.0 - (1.0 - t).powi(2)
+}
+
+/// The time to scroll `rows` in a view `height` rows high: `duration` for half a view,
+/// growing with the square root of the distance (60% at least, 160% at most).
+fn duration_for(duration: Duration, rows: isize, height: usize) -> Duration {
+    let half = (height / 2).max(1) as f64;
+    let scale = ((rows.unsigned_abs() as f64) / half).sqrt().clamp(0.6, 1.6);
+    duration.mul_f64(scale)
 }
 
 impl Editor {
@@ -196,6 +208,7 @@ impl Editor {
                                     target,
                                     rows,
                                     start: now,
+                                    duration: duration_for(duration, rows, height),
                                     shown: from,
                                 },
                             );
@@ -205,11 +218,12 @@ impl Editor {
             }
 
             if let Some(anim) = anims.active.get_mut(&view.id) {
-                let t = now.duration_since(anim.start).as_secs_f64() / duration.as_secs_f64();
+                let t = now.duration_since(anim.start).as_secs_f64()
+                    / anim.duration.as_secs_f64().max(f64::EPSILON);
                 let offset = if !enabled || t >= 1.0 {
                     anim.target
                 } else {
-                    let rows = (anim.rows as f64 * ease_out_cubic(t)).round() as isize;
+                    let rows = (anim.rows as f64 * ease_out_quad(t)).round() as isize;
                     let text = doc.text().slice(..);
                     let text_fmt = doc.text_format(area.width, None);
                     let annotations = view.text_annotations(doc, None);
@@ -340,8 +354,33 @@ mod test {
 
     #[test]
     fn easing_ends_at_target() {
-        assert_eq!(ease_out_cubic(0.0), 0.0);
-        assert_eq!(ease_out_cubic(1.0), 1.0);
-        assert!(ease_out_cubic(0.5) > 0.5);
+        assert_eq!(ease_out_quad(0.0), 0.0);
+        assert_eq!(ease_out_quad(1.0), 1.0);
+        assert!(ease_out_quad(0.5) > 0.5);
+    }
+
+    #[test]
+    fn longer_scrolls_take_longer() {
+        let base = Duration::from_millis(150);
+        // Half of a 40 row view: the configured duration.
+        assert_eq!(duration_for(base, 20, 40), base);
+        // A whole view: about 1.4 times.
+        assert_eq!(duration_for(base, -40, 40).as_millis(), 212);
+        // A couple of rows: 60%; three views (the most animated): 160%.
+        assert_eq!(duration_for(base, 2, 40).as_millis(), 90);
+        assert_eq!(duration_for(base, 120, 40).as_millis(), 240);
+    }
+
+    #[test]
+    fn half_page_rows_per_frame_stay_even() {
+        // C-d in a 40 row view at 165 fps: 20 rows over 150 ms, about 25 frames.
+        let frames = 25;
+        let rows: Vec<isize> = (0..=frames)
+            .map(|f| (20.0 * ease_out_quad(f as f64 / frames as f64)).round() as isize)
+            .collect();
+        let steps: Vec<isize> = rows.windows(2).map(|w| w[1] - w[0]).collect();
+        // No frame jumps more than 2 rows (a cubic ease jumps 3).
+        assert!(steps.iter().all(|s| *s <= 2), "{steps:?}");
+        assert_eq!(rows.last(), Some(&20));
     }
 }
