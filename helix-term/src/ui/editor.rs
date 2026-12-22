@@ -306,12 +306,12 @@ impl EditorView {
             trailing_whitespace_exempt_line,
         );
 
-        // The gutter separator runs the whole height, past the end and over virtual rows.
+        // Gutter lines run the whole height, past the end and over virtual rows.
         if !gutter_overflow {
             let mut x = inner.x - view.gutter_offset(doc);
             for gutter in view.gutters() {
                 let width = gutter.width(view, doc) as u16;
-                if *gutter == helix_view::editor::GutterType::Separator {
+                if *gutter == helix_view::editor::GutterType::GutterLine {
                     let style = helix_view::gutter::separator_style(theme, "gutter");
                     for y in inner.top()..inner.bottom() {
                         surface.set_string(x, y, helix_view::gutter::SEPARATOR, style);
@@ -2279,7 +2279,7 @@ impl Component for EditorView {
 
         let bufferline_separator = use_bufferline && config.separators.bufferline;
         if use_bufferline {
-            editor_area = editor_area.clip_top(if bufferline_separator { 2 } else { 1 });
+            editor_area = editor_area.clip_top(1);
         }
 
         // if the terminal size suddenly changed, we need to trigger a resize
@@ -2293,16 +2293,12 @@ impl Component for EditorView {
             Self::render_bufferline(cx.editor, area.with_height(1), surface);
         }
         if bufferline_separator {
-            let style =
-                cx.editor
-                    .theme
-                    .get("ui.background")
-                    .patch(helix_view::gutter::separator_style(
-                        &cx.editor.theme,
-                        "bufferline",
-                    ));
-            let row = area.clip_top(1).with_height(1);
-            surface.set_string(row.x, row.y, &"─".repeat(row.width as usize), style);
+            // An underline along the whole bufferline row: a line that takes no row of its own.
+            let line = helix_view::gutter::separator_style(&cx.editor.theme, "bufferline");
+            let underline = helix_view::graphics::Style::default()
+                .underline_style(helix_view::graphics::UnderlineStyle::Line)
+                .underline_color(line.fg.unwrap_or(helix_view::graphics::Color::Reset));
+            surface.set_style(area.with_height(1), underline);
         }
 
         for (view, is_focused) in cx.editor.tree.views() {
