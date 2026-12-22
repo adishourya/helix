@@ -83,14 +83,15 @@ pub fn format_size(bytes: usize) -> String {
     }
 }
 
-/// Draws the info at the right end of `row`; gives the columns of `search`, if shown.
+/// Draws the info at the right end of `row`; gives the columns of `search`, if shown, and the
+/// column the info starts at (`row.right()` when nothing is drawn).
 pub fn render(
     editor: &Editor,
     items: &[BufferlineInfo],
     fps: usize,
     row: Rect,
     surface: &mut Surface,
-) -> Option<std::ops::Range<u16>> {
+) -> (Option<std::ops::Range<u16>>, u16) {
     let style = editor
         .theme
         .try_get("ui.bufferline")
@@ -116,7 +117,7 @@ pub fn render(
         })
         .collect();
     if parts.is_empty() {
-        return None;
+        return (None, row.right());
     }
     let width: usize = parts
         .iter()
@@ -126,7 +127,7 @@ pub fn render(
         + 2;
     let width = width as u16;
     if width + 10 > row.width {
-        return None;
+        return (None, row.right());
     }
     let area = Rect::new(row.right() - width, row.y, width, 1);
     surface.clear_with(area, background);
@@ -144,7 +145,7 @@ pub fn render(
             search = Some(start..x);
         }
     }
-    search
+    (search, area.x)
 }
 
 #[derive(Clone, Copy)]

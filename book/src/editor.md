@@ -48,6 +48,8 @@
 | `shade-comment-rows` | Give lines that are only a comment a background across the view: `ui.background.comment` in the theme, or a shade of `ui.background` | `true` |
 | `cursorcolumn` | Highlight all columns with a cursor | `false` |
 | `continue-comments` | if helix should automatically add a line comment token if you create a new line inside a comment. | `true` |
+| `fold-marker` | The mark on folded lines in the `fold` gutter, one character one column wide (a space hides it). Overrides [`gutters.fold.folded`](#editorguttersfold-section) | `"›"` |
+| `ghost-linenr-marker` | What the line-number gutter shows on the empty line after the file's last line break, one character one column wide (a space hides it) | `"~"` |
 | `gutters` | Gutters to display: Available are `diagnostics` and `diff` and `line-numbers` and `spacer` and `code-action-hint` and `fold` and `gutter-line` (a vertical line), note that `diagnostics` also includes other features like breakpoints, 1-width padding will be inserted if gutters is non-empty | `["diagnostics", "spacer", "line-numbers", "spacer", "diff"]` |
 | `auto-completion` | Enable automatic pop up of auto-completion | `true` |
 | `path-completion` | Enable filepath completion. Show files and directories if an existing path at the cursor was recognized, either absolute or relative to the current opened document or current working directory (if the buffer is not yet saved). Defaults to true. | `true` |
@@ -62,6 +64,7 @@
 | `undercurl` | Whether to override automatic detection of terminal undercurl support in the event of a false negative | `false` |
 | `rulers` | List of column positions at which to display the rulers. Can be overridden by language specific `rulers` in `languages.toml` file | `[]` |
 | `bufferline` | Renders a line at the top of the editor displaying open buffers. Can be `always`, `never` or `multiple` (only shown if more than one buffer is in use) | `"never"` |
+| `bufferline-tabs` | Draws the bufferline's buffers as tabs sharing its width (left of the [bufferline info](#bufferline-info)), names centred, `●` on unsaved ones. With more tabs than fit (14 columns each), the ones around the current buffer show, with `‹`/`›` at the ends. Click a tab to switch to it. Inactive tabs are styled `ui.bufferline`, the current one `ui.bufferline.active`: giving it the editor's background makes it read as the open tab, and the bufferline's underline (`separators.bufferline`) leaves it out | `false` |
 | `fps` | Maximum frames per second for animations (see [`smooth-scroll`](#editorsmooth-scroll-section)) and redraws triggered in the background, such as by language servers. Redraws in response to keypresses are always immediate. Set it to your monitor's refresh rate: frames beyond it are never shown | `60` |
 | `scrollbar` | Renders a scrollbar in the last column of each view. Click or drag it with the mouse to scroll. Diagnostics are marked on it in the color of their severity (theme scopes `ui.scrollbar.error`, `.warning`, `.info`, `.hint`, falling back to `error`, `warning`, ...) | `false` |
 | `breadcrumbs` | Renders a line at the top of each view showing the file and the symbols (modules, classes, functions, ...) enclosing the cursor, using the language's `tags.scm` query | `false` |

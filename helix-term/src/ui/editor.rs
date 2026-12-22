@@ -57,6 +57,8 @@ pub struct EditorView {
     frames: crate::ui::bufferline_info::FrameCounter,
     /// Where the bufferline's `search` is: (row, columns).
     bufferline_search: Option<(u16, ops::Range<u16>)>,
+    /// Where the bufferline's buffers are, for clicks: (row, columns, buffer).
+    bufferline_buffers: Vec<(u16, ops::Range<u16>, helix_view::DocumentId)>,
 }
 
 #[derive(Debug, Clone)]
@@ -85,6 +87,7 @@ impl EditorView {
             mouse_hover_word: None,
             frames: Default::default(),
             bufferline_search: None,
+            bufferline_buffers: Vec::new(),
         }
     }
 
@@ -1043,16 +1046,23 @@ impl EditorView {
         Some(OverlayHighlights::Homogeneous { highlight, ranges })
     }
 
-    /// Render bufferline at the top
-    pub fn render_bufferline(editor: &Editor, viewport: Rect, surface: &mut Surface) {
+    fn bufferline_background(editor: &Editor) -> Style {
+        editor
+            .theme
+            .try_get("ui.bufferline.background")
+            .unwrap_or_else(|| editor.theme.get("ui.statusline"))
+    }
+
+    /// Renders the open buffers into `viewport`, a list of names or (`tabs`) tabs sharing its
+    /// width. Gives each buffer's columns, and whether it is the current one.
+    pub fn render_bufferline(
+        editor: &Editor,
+        viewport: Rect,
+        surface: &mut Surface,
+        tabs: bool,
+    ) -> Vec<(ops::Range<u16>, helix_view::DocumentId, bool)> {
         let scratch = PathBuf::from(SCRATCH_BUFFER_NAME); // default filename to use for scratch buffer
-        surface.clear_with(
-            viewport,
-            editor
-                .theme
-                .try_get("ui.bufferline.background")
-                .unwrap_or_else(|| editor.theme.get("ui.statusline")),
-        );
+        surface.clear_with(viewport, Self::bufferline_background(editor));
 
         let bufferline_active = editor
             .theme
@@ -1064,36 +1074,102 @@ impl EditorView {
             .try_get("ui.bufferline")
             .unwrap_or_else(|| editor.theme.get("ui.statusline.inactive"));
 
-        let mut x = viewport.x;
         let current_doc = view!(editor).doc;
-
-        for doc in editor.documents() {
-            let fname = doc
-                .path()
+        let name = |doc: &Document| {
+            doc.path()
                 .unwrap_or(&scratch)
                 .file_name()
                 .unwrap_or_default()
-                .to_str()
-                .unwrap_or_default();
+                .to_string_lossy()
+                .into_owned()
+        };
+        let mut placed = Vec::new();
 
-            let style = if current_doc == doc.id() {
+        if tabs {
+            let docs: Vec<&Document> = editor.documents().collect();
+            let Some(active) = docs.iter().position(|doc| doc.id() == current_doc) else {
+                return placed;
+            };
+            // Equal shares of the width; with too many tabs to fit, the ones around the current.
+            const MIN_TAB: u16 = 14;
+            let fit = (viewport.width / MIN_TAB).max(1) as usize;
+            let count = docs.len().min(fit);
+            let first = active.saturating_sub(count / 2).min(docs.len() - count);
+            let base = viewport.width / count as u16;
+            let extra = viewport.width % count as u16;
+            let separator = helix_view::gutter::separator_style(&editor.theme, "bufferline");
+            let mut x = viewport.x;
+            for (i, doc) in docs[first..first + count].iter().enumerate() {
+                let index = first + i;
+                let width = base + u16::from((i as u16) < extra);
+                let is_active = index == active;
+                let style = if is_active {
+                    bufferline_active
+                } else {
+                    bufferline_inactive
+                };
+                let tab = Rect::new(x, viewport.y, width, 1);
+                surface.clear_with(tab, style);
+                // A thin line between two tabs that aren't current.
+                if i > 0 && !is_active && index - 1 != active {
+                    surface.set_stringn(
+                        x,
+                        viewport.y,
+                        "▏",
+                        1,
+                        style.fg(separator.fg.unwrap_or(Color::Reset)),
+                    );
+                }
+                // More tabs than fit: say so at the ends.
+                let mut label = name(doc);
+                if doc.is_modified() {
+                    label.push_str(" ●");
+                }
+                if i == 0 && first > 0 {
+                    label.insert_str(0, "‹ ");
+                }
+                if i + 1 == count && first + count < docs.len() {
+                    label.push_str(" ›");
+                }
+                let room = width.saturating_sub(2) as usize;
+                let label = truncate_label(&label, room);
+                let label_width =
+                    helix_core::unicode::width::UnicodeWidthStr::width(label.as_str()) as u16;
+                let left = x + (width.saturating_sub(label_width)) / 2;
+                surface.set_stringn(left, viewport.y, &label, room, style);
+                placed.push((x..x + width, doc.id(), is_active));
+                x += width;
+            }
+            return placed;
+        }
+
+        let mut x = viewport.x;
+        for doc in editor.documents() {
+            let is_active = current_doc == doc.id();
+            let style = if is_active {
                 bufferline_active
             } else {
                 bufferline_inactive
             };
 
-            let text = format!(" {}{} ", fname, if doc.is_modified() { "[+]" } else { "" });
-            let used_width = viewport.x.saturating_sub(x);
-            let rem_width = surface.area.width.saturating_sub(used_width);
+            let text = format!(
+                " {}{} ",
+                name(doc),
+                if doc.is_modified() { "[+]" } else { "" }
+            );
+            let rem_width = viewport.right().saturating_sub(x);
 
+            let start = x;
             x = surface
                 .set_stringn(x, viewport.y, &text, rem_width as usize, style)
                 .0;
+            placed.push((start..x, doc.id(), is_active));
 
-            if x >= surface.area.right() {
+            if x >= viewport.right() {
                 break;
             }
         }
+        placed
     }
 
     /// The code lens drawn at a screen position.
@@ -1797,6 +1873,22 @@ impl EditorView {
                     compositor.push(Box::new(crate::ui::bufferline_info::SearchMenu::new()));
                 })));
             }
+            MouseEventKind::Down(MouseButton::Left)
+                if self
+                    .bufferline_buffers
+                    .iter()
+                    .any(|(y, columns, _)| *y == row && columns.contains(&column)) =>
+            {
+                let doc = self
+                    .bufferline_buffers
+                    .iter()
+                    .find(|(y, columns, _)| *y == row && columns.contains(&column))
+                    .map(|(.., doc)| *doc);
+                if let Some(doc) = doc {
+                    cxt.editor.switch(doc, helix_view::editor::Action::Replace);
+                }
+                return EventResult::Consumed(None);
+            }
             MouseEventKind::Down(MouseButton::Left) => {
                 self.divider_drag = cxt.editor.tree.divider_at(column, row);
                 if self.divider_drag.is_some() {
@@ -2353,14 +2445,25 @@ impl Component for EditorView {
 
         let fps = self.frames.frame(std::time::Instant::now());
         self.bufferline_search = None;
+        self.bufferline_buffers.clear();
+        let mut active_tab = None;
         if use_bufferline {
             let row = area.with_height(1);
-            Self::render_bufferline(cx.editor, row, surface);
+            surface.clear_with(row, Self::bufferline_background(cx.editor));
             let info = &config.bufferline_info;
+            let (search, info_left) =
+                crate::ui::bufferline_info::render(cx.editor, info, fps.0, row, surface);
+            self.bufferline_search = search.map(|columns| (row.y, columns));
+            let buffers = Rect::new(row.x, row.y, info_left.saturating_sub(row.x), 1);
+            for (columns, doc, active) in
+                Self::render_bufferline(cx.editor, buffers, surface, config.bufferline_tabs)
+            {
+                if active && config.bufferline_tabs {
+                    active_tab = Some(columns.clone());
+                }
+                self.bufferline_buffers.push((row.y, columns, doc));
+            }
             if !info.is_empty() {
-                self.bufferline_search =
-                    crate::ui::bufferline_info::render(cx.editor, info, fps.0, row, surface)
-                        .map(|columns| (row.y, columns));
                 // Draw again as frames leave the last second, until the rate is 0.
                 if let (Some(at), true) = (
                     fps.1,
@@ -2378,6 +2481,14 @@ impl Component for EditorView {
                 .underline_style(helix_view::graphics::UnderlineStyle::Line)
                 .underline_color(line.fg.unwrap_or(helix_view::graphics::Color::Reset));
             surface.set_style(area.with_height(1), underline);
+            // The active tab opens into the view below it.
+            if let Some(columns) = active_tab {
+                surface.set_style(
+                    Rect::new(columns.start, area.y, columns.end - columns.start, 1),
+                    helix_view::graphics::Style::default()
+                        .underline_style(helix_view::graphics::UnderlineStyle::Reset),
+                );
+            }
         }
 
         for (view, is_focused) in cx.editor.tree.views() {
@@ -2524,6 +2635,28 @@ fn chain_callbacks(
             second(compositor, cx);
         }
     })
+}
+
+/// `label` cut to `room` columns, ending in `…` when cut.
+fn truncate_label(label: &str, room: usize) -> String {
+    use helix_core::unicode::width::{UnicodeWidthChar, UnicodeWidthStr};
+    if label.width() <= room {
+        return label.to_string();
+    }
+    let mut out = String::new();
+    let mut used = 0;
+    for c in label.chars() {
+        let w = c.width().unwrap_or(0);
+        if used + w + 1 > room {
+            break;
+        }
+        out.push(c);
+        used += w;
+    }
+    if room > 0 {
+        out.push('…');
+    }
+    out
 }
 
 #[cfg(test)]

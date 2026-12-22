@@ -261,3 +261,117 @@ async fn clicking_search_runs_the_open_buffers_search() -> anyhow::Result<()> {
     assert_eq!(doc.selection(view.id).primary().cursor_line(text), 2);
     Ok(())
 }
+
+#[cfg(not(windows))]
+#[tokio::test(flavor = "multi_thread")]
+async fn tabs_share_the_bufferline_and_switch_on_click() -> anyhow::Result<()> {
+    use helix_view::{editor::Action, editor::BufferlineInfo, input::parse_macro};
+    use termina::event::{Event, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind};
+    use tokio_stream::wrappers::UnboundedReceiverStream;
+
+    let mut first = tempfile::Builder::new().suffix(".txt").tempfile()?;
+    first.write_all(b"one\n")?;
+    let mut second = tempfile::Builder::new().suffix(".txt").tempfile()?;
+    second.write_all(b"two\n")?;
+    let mut config = config(true, PLAIN.to_vec());
+    config.editor.bufferline_tabs = true;
+    config.editor.bufferline_info = vec![BufferlineInfo::Size];
+    let mut app = AppBuilder::new()
+        .with_config(config)
+        .with_file(first.path(), None)
+        .build()?;
+    app.editor.open(second.path(), Action::Load)?;
+    let name = |file: &tempfile::NamedTempFile| {
+        file.path()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned()
+    };
+    let (first_name, second_name) = (name(&first), name(&second));
+
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut events = UnboundedReceiverStream::new(rx);
+    tx.send(Ok(Event::Key(KeyEvent::from(parse_macro("<esc>")?[0]))))?;
+    app.event_loop_until_idle(&mut events).await;
+
+    // Two tabs share the width left of `4 B`: each name sits in the middle of its half.
+    let bufferline: Vec<char> = screen_lines(&app)[0].chars().collect();
+    let text: String = bufferline.iter().collect();
+    assert!(text.trim_end().ends_with("4 B"), "{text:?}");
+    let info_left = text.rfind("4 B").unwrap() as u16 - 1;
+    let find = |needle: &str| {
+        let needle: Vec<char> = needle.chars().collect();
+        bufferline
+            .windows(needle.len())
+            .position(|w| w == needle.as_slice())
+            .unwrap_or_else(|| panic!("{needle:?} in {text:?}")) as u16
+    };
+    let (a, b) = (find(&first_name), find(&second_name));
+    let half = info_left / 2;
+    let centre = |start: u16, len: usize, from: u16, to: u16| {
+        let middle = start + len as u16 / 2;
+        let tab_middle = (from + to) / 2;
+        assert!(
+            middle.abs_diff(tab_middle) <= 1,
+            "{middle} vs {tab_middle} in {text:?}"
+        );
+    };
+    centre(a, first_name.len(), 0, half);
+    centre(b, second_name.len(), half, info_left);
+    // The active tab (the first file: the second was only loaded) has no underline; the
+    // other one has.
+    let screen = app.screen();
+    let underlined = |x: u16| screen[(x, 0)].underline_style == UnderlineStyle::Line;
+    assert!(!underlined(a), "{text:?}");
+    assert!(underlined(b), "{text:?}");
+
+    // Clicking the second tab, away from its name, switches to it.
+    for kind in [
+        MouseEventKind::Down(MouseButton::Left),
+        MouseEventKind::Up(MouseButton::Left),
+    ] {
+        tx.send(Ok(Event::Mouse(MouseEvent {
+            kind,
+            column: info_left - 2,
+            row: 0,
+            modifiers: Modifiers::NONE,
+        })))?;
+    }
+    app.event_loop_until_idle(&mut events).await;
+    let (_, doc) = current_ref!(app.editor);
+    assert_eq!(
+        doc.path(),
+        Some(helix_stdx::path::canonicalize(second.path()).as_path())
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn fold_and_ghost_line_markers_are_configurable() -> anyhow::Result<()> {
+    use helix_view::editor::Marker;
+    let layout = vec![
+        GutterType::LineNumbers,
+        GutterType::GutterLine,
+        GutterType::Fold,
+    ];
+    let mut config = config(false, layout);
+    config.editor.fold_marker = Some(Marker::try_from("+".to_string()).unwrap());
+    config.editor.ghost_linenr_marker = Marker::try_from(" ".to_string()).unwrap();
+    let text = "fn a() {\n    x\n}\nfn z() {}\n";
+    let s = screen_after(config, ".rs", text, Some("za")).await?;
+    // Folded `fn a() {` on the first row, `fn z` on the second, then the ghost line.
+    assert_eq!(
+        char_at(&s.lines[1], s.text_x - 1),
+        Some('+'),
+        "{:?}",
+        s.lines[1]
+    );
+    assert!(s.lines[2].contains("fn z()"), "{:?}", s.lines[2]);
+    assert!(!s.lines[3].contains('~'), "{:?}", s.lines[3]);
+    // Markers are one column: anything else is a config error.
+    for bad in ["", "ab", "界"] {
+        assert!(Marker::try_from(bad.to_string()).is_err(), "{bad:?}");
+    }
+    Ok(())
+}

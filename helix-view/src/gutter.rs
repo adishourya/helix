@@ -232,12 +232,13 @@ pub fn line_numbers<'doc>(
         .char_to_line(doc.selection(view.id).primary().cursor(text));
 
     let line_number = editor.config().line_number;
+    let ghost = editor.config().ghost_linenr_marker.clone();
     let mode = editor.mode;
 
     Box::new(
         move |line: usize, selected: bool, first_visual_line: bool, out: &mut String| {
             if line == last_line_in_view && !draw_last {
-                write!(out, "{:>1$}", '~', width).unwrap();
+                write!(out, "{:>1$}", ghost.as_str(), width).unwrap();
                 Some(linenr)
             } else {
                 use crate::{document::Mode, editor::LineNumber};

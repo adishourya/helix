@@ -111,6 +111,38 @@ impl Default for CodeLensConfig {
     }
 }
 
+/// A single character, one column wide, drawn as a marker (`fold-marker`,
+/// `ghost-linenr-marker`). A space hides the mark.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct Marker(String);
+
+impl Marker {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for Marker {
+    type Error = String;
+    fn try_from(s: String) -> Result<Self, String> {
+        use helix_core::unicode::width::UnicodeWidthStr;
+        if s.chars().count() == 1 && s.width() == 1 {
+            Ok(Self(s))
+        } else {
+            Err(format!(
+                "a marker is one character one column wide, like \"›\" or \" \"; got {s:?}"
+            ))
+        }
+    }
+}
+
+impl From<Marker> for String {
+    fn from(marker: Marker) -> String {
+        marker.0
+    }
+}
+
 /// What the right end of the bufferline shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -468,6 +500,13 @@ pub struct Config {
     pub sticky_scroll: StickyScrollConfig,
     /// What the right end of the bufferline shows, in order.
     pub bufferline_info: Vec<BufferlineInfo>,
+    /// Draws the bufferline as tabs sharing its whole width. Defaults to `false`.
+    pub bufferline_tabs: bool,
+    /// The mark on folded lines in the `fold` gutter; overrides `gutters.fold.folded`.
+    pub fold_marker: Option<Marker>,
+    /// The line-number gutter's mark for the empty line after the last line break. `~` by
+    /// default.
+    pub ghost_linenr_marker: Marker,
     /// A line between the bufferline and the views.
     pub separators: SeparatorsConfig,
     /// Actions shown above lines: language servers' code lenses and runnables.
@@ -1522,6 +1561,17 @@ impl Default for WordCompletion {
     }
 }
 
+impl Config {
+    /// The gutters for views, with `fold-marker` applied.
+    pub fn gutter_config(&self) -> GutterConfig {
+        let mut gutters = self.gutters.clone();
+        if let Some(marker) = &self.fold_marker {
+            gutters.fold.folded = marker.as_str().to_string();
+        }
+        gutters
+    }
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -1552,6 +1602,9 @@ impl Default for Config {
             sticky_scroll: StickyScrollConfig::default(),
             separators: SeparatorsConfig::default(),
             bufferline_info: Vec::new(),
+            bufferline_tabs: false,
+            fold_marker: None,
+            ghost_linenr_marker: Marker("~".to_string()),
             code_lens: CodeLensConfig::default(),
             scrollbar: false,
             notebook: NotebookConfig::default(),
@@ -1942,7 +1995,7 @@ impl Editor {
 
     fn new_view(&self, doc: DocumentId) -> View {
         let config = self.config();
-        let mut view = View::new(doc, config.gutters.clone());
+        let mut view = View::new(doc, config.gutter_config());
         view.breadcrumbs = config.breadcrumbs;
         view.scrollbar = config.scrollbar;
         view
@@ -2514,7 +2567,7 @@ impl Editor {
 
         for (view, _) in self.tree.views_mut() {
             let doc = doc_mut!(self, &view.doc);
-            view.gutters = config.gutters.clone();
+            view.gutters = config.gutter_config();
             view.breadcrumbs = config.breadcrumbs;
             view.scrollbar = config.scrollbar;
             view.ensure_cursor_in_view(doc, config.scrolloff)
