@@ -1354,10 +1354,12 @@ impl EditorView {
 
         let primary_style = theme.get("ui.cursorline.primary");
         let secondary_style = theme.get("ui.cursorline.secondary");
-        let viewport = view.area;
+        // From where the text starts: the gutter keeps its own background.
+        let left = view.inner_area(doc).x;
+        let width = view.area.right().saturating_sub(left);
 
         move |renderer: &mut TextRenderer, pos: LinePos| {
-            let area = Rect::new(viewport.x, pos.visual_line, viewport.width, 1);
+            let area = Rect::new(left, pos.visual_line, width, 1);
             if primary_line == pos.doc_line {
                 renderer.set_style(area, primary_style);
             } else if secondary_lines.binary_search(&pos.doc_line).is_ok() {

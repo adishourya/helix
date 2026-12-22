@@ -283,3 +283,41 @@ async fn fold_and_ghost_line_markers_are_configurable() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_cursorline_stops_at_the_gutter() -> anyhow::Result<()> {
+    let mut config = config(false, PLAIN.to_vec());
+    config.editor.cursorline = true;
+    let mut file = tempfile::Builder::new().suffix(".txt").tempfile()?;
+    file.write_all(b"first\nsecond\n")?;
+    let mut app = AppBuilder::new()
+        .with_config(config)
+        .with_file(file.path(), None)
+        .build()?;
+    test_key_sequence(
+        &mut app,
+        Some("j"),
+        Some(&|app| {
+            let (view, doc) = current_ref!(app.editor);
+            let inner = view.inner_area(doc);
+            let screen = app.screen();
+            let cursor_row = inner.y + 1;
+            let other_row = inner.y;
+            // The cursor's row: the text has the cursorline background, past the text too.
+            let line_bg = screen[(inner.x + 10, cursor_row)].bg;
+            assert_ne!(line_bg, screen[(inner.x + 10, other_row)].bg);
+            // The gutter of that row is like the gutter of any other row.
+            for x in view.area.x..inner.x {
+                assert_eq!(
+                    screen[(x, cursor_row)].bg,
+                    screen[(x, other_row)].bg,
+                    "gutter column {x}"
+                );
+                assert_ne!(screen[(x, cursor_row)].bg, line_bg, "gutter column {x}");
+            }
+        }),
+        false,
+    )
+    .await?;
+    Ok(())
+}
