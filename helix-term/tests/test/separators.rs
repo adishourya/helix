@@ -172,100 +172,10 @@ async fn the_fold_gutter_is_blank_until_something_is_folded() -> anyhow::Result<
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn bufferline_info_on_the_right() -> anyhow::Result<()> {
-    use helix_view::editor::BufferlineInfo;
-    let mut config = config(false, PLAIN.to_vec());
-    config.editor.bufferline_info = vec![
-        BufferlineInfo::Search,
-        BufferlineInfo::Fps,
-        BufferlineInfo::Size,
-    ];
-    let s = screen(config).await?;
-    let bufferline = &s.lines[0];
-    // The file is "first\nsecond\n": 13 bytes.
-    assert!(bufferline.ends_with(" fps · 13 B"), "{bufferline:?}");
-    assert!(bufferline.contains(" search · "), "{bufferline:?}");
-    // The file's own tab is still there, on the left.
-    assert!(
-        bufferline.trim_start().starts_with(".tmp"),
-        "{bufferline:?}"
-    );
-    Ok(())
-}
-
-#[cfg(not(windows))]
-#[tokio::test(flavor = "multi_thread")]
-async fn clicking_search_runs_the_open_buffers_search() -> anyhow::Result<()> {
-    use helix_view::{editor::Action, editor::BufferlineInfo, input::parse_macro};
-    use termina::event::{Event, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind};
-    use tokio_stream::wrappers::UnboundedReceiverStream;
-
-    let mut first = tempfile::Builder::new().suffix(".txt").tempfile()?;
-    first.write_all(b"nothing here\n")?;
-    let mut second = tempfile::Builder::new().suffix(".txt").tempfile()?;
-    second.write_all(b"one\ntwo\nthe needle_word line\n")?;
-    let mut config = config(false, PLAIN.to_vec());
-    config.editor.bufferline_info = vec![BufferlineInfo::Search, BufferlineInfo::Size];
-    let mut app = AppBuilder::new()
-        .with_config(config)
-        .with_file(first.path(), None)
-        .build()?;
-    app.editor.open(second.path(), Action::Load)?;
-
-    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-    let mut events = UnboundedReceiverStream::new(rx);
-    let send_keys = |keys: &str| -> anyhow::Result<()> {
-        for key in parse_macro(keys)? {
-            tx.send(Ok(Event::Key(KeyEvent::from(key))))?;
-        }
-        Ok(())
-    };
-    // A first frame, to have the bufferline drawn.
-    send_keys("<esc>")?;
-    app.event_loop_until_idle(&mut events).await;
-    let bufferline: Vec<char> = screen_lines(&app)[0].chars().collect();
-    let column = bufferline
-        .windows(6)
-        .position(|w| w.iter().collect::<String>() == "search")
-        .expect("search in the bufferline") as u16;
-
-    for kind in [
-        MouseEventKind::Down(MouseButton::Left),
-        MouseEventKind::Up(MouseButton::Left),
-    ] {
-        tx.send(Ok(Event::Mouse(MouseEvent {
-            kind,
-            column: column + 2,
-            row: 0,
-            modifiers: Modifiers::NONE,
-        })))?;
-    }
-    app.event_loop_until_idle(&mut events).await;
-    // The second entry: open buffers. Then search for the word and go to it.
-    send_keys("<down><ret>")?;
-    app.event_loop_until_idle(&mut events).await;
-    send_keys("needle_word")?;
-    app.event_loop_until_idle(&mut events).await;
-    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
-    app.event_loop_until_idle(&mut events).await;
-    send_keys("<ret>")?;
-    app.event_loop_until_idle(&mut events).await;
-
-    let (view, doc) = current_ref!(app.editor);
-    assert_eq!(
-        doc.path(),
-        Some(helix_stdx::path::canonicalize(second.path()).as_path())
-    );
-    let text = doc.text().slice(..);
-    assert_eq!(doc.selection(view.id).primary().cursor_line(text), 2);
-    Ok(())
-}
-
 #[cfg(not(windows))]
 #[tokio::test(flavor = "multi_thread")]
 async fn tabs_share_the_bufferline_and_switch_on_click() -> anyhow::Result<()> {
-    use helix_view::{editor::Action, editor::BufferlineInfo, input::parse_macro};
+    use helix_view::{editor::Action, input::parse_macro};
     use termina::event::{Event, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind};
     use tokio_stream::wrappers::UnboundedReceiverStream;
 
@@ -275,7 +185,6 @@ async fn tabs_share_the_bufferline_and_switch_on_click() -> anyhow::Result<()> {
     second.write_all(b"two\n")?;
     let mut config = config(true, PLAIN.to_vec());
     config.editor.bufferline_tabs = true;
-    config.editor.bufferline_info = vec![BufferlineInfo::Size];
     let mut app = AppBuilder::new()
         .with_config(config)
         .with_file(first.path(), None)
@@ -295,11 +204,10 @@ async fn tabs_share_the_bufferline_and_switch_on_click() -> anyhow::Result<()> {
     tx.send(Ok(Event::Key(KeyEvent::from(parse_macro("<esc>")?[0]))))?;
     app.event_loop_until_idle(&mut events).await;
 
-    // Two tabs share the width left of `4 B`: each name sits in the middle of its half.
+    // Two tabs share the width: each name sits in the middle of its half.
     let bufferline: Vec<char> = screen_lines(&app)[0].chars().collect();
     let text: String = bufferline.iter().collect();
-    assert!(text.trim_end().ends_with("4 B"), "{text:?}");
-    let info_left = text.rfind("4 B").unwrap() as u16 - 1;
+    let width = app.screen().area.width;
     let find = |needle: &str| {
         let needle: Vec<char> = needle.chars().collect();
         bufferline
@@ -308,7 +216,7 @@ async fn tabs_share_the_bufferline_and_switch_on_click() -> anyhow::Result<()> {
             .unwrap_or_else(|| panic!("{needle:?} in {text:?}")) as u16
     };
     let (a, b) = (find(&first_name), find(&second_name));
-    let half = info_left / 2;
+    let half = width / 2;
     let centre = |start: u16, len: usize, from: u16, to: u16| {
         let middle = start + len as u16 / 2;
         let tab_middle = (from + to) / 2;
@@ -318,7 +226,7 @@ async fn tabs_share_the_bufferline_and_switch_on_click() -> anyhow::Result<()> {
         );
     };
     centre(a, first_name.len(), 0, half);
-    centre(b, second_name.len(), half, info_left);
+    centre(b, second_name.len(), half, width);
     // The active tab (the first file: the second was only loaded) has no underline; the
     // other one has.
     let screen = app.screen();
@@ -333,7 +241,7 @@ async fn tabs_share_the_bufferline_and_switch_on_click() -> anyhow::Result<()> {
     ] {
         tx.send(Ok(Event::Mouse(MouseEvent {
             kind,
-            column: info_left - 2,
+            column: width - 2,
             row: 0,
             modifiers: Modifiers::NONE,
         })))?;

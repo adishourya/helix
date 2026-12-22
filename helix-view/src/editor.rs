@@ -143,18 +143,6 @@ impl From<Marker> for String {
     }
 }
 
-/// What the right end of the bufferline shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum BufferlineInfo {
-    /// `search`: click for the searches (buffer, open buffers, project).
-    Search,
-    /// The frames drawn in the last second.
-    Fps,
-    /// The size of the current buffer.
-    Size,
-}
-
 /// Lines drawn between parts of the editor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
@@ -498,8 +486,6 @@ pub struct Config {
     /// Pin the first lines of the functions, classes, ... enclosing the top of a view over its
     /// first rows.
     pub sticky_scroll: StickyScrollConfig,
-    /// What the right end of the bufferline shows, in order.
-    pub bufferline_info: Vec<BufferlineInfo>,
     /// Draws the bufferline as tabs sharing its whole width. Defaults to `false`.
     pub bufferline_tabs: bool,
     /// The mark on folded lines in the `fold` gutter; overrides `gutters.fold.folded`.
@@ -1601,7 +1587,6 @@ impl Default for Config {
             breadcrumbs: false,
             sticky_scroll: StickyScrollConfig::default(),
             separators: SeparatorsConfig::default(),
-            bufferline_info: Vec::new(),
             bufferline_tabs: false,
             fold_marker: None,
             ghost_linenr_marker: Marker("~".to_string()),
@@ -2122,13 +2107,6 @@ impl Editor {
         };
         for cell in notebook.cells_mut() {
             cell.status = crate::notebook::CellStatus::Idle;
-        }
-    }
-
-    /// Schedules a redraw at `deadline`, unless one is due sooner.
-    pub fn request_redraw_at(&mut self, deadline: Instant) {
-        if deadline < self.redraw_timer.deadline() {
-            self.redraw_timer.as_mut().reset(deadline);
         }
     }
 

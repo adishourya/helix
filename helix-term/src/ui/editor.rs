@@ -53,10 +53,6 @@ pub struct EditorView {
     divider_drag: Option<helix_view::tree::Divider>,
     /// The word under the mouse that a hover popup is for (or pending for): view, char range.
     mouse_hover_word: Option<(ViewId, ops::Range<usize>)>,
-    /// The frames drawn lately, for the bufferline's fps.
-    frames: crate::ui::bufferline_info::FrameCounter,
-    /// Where the bufferline's `search` is: (row, columns).
-    bufferline_search: Option<(u16, ops::Range<u16>)>,
     /// Where the bufferline's buffers are, for clicks: (row, columns, buffer).
     bufferline_buffers: Vec<(u16, ops::Range<u16>, helix_view::DocumentId)>,
 }
@@ -85,8 +81,6 @@ impl EditorView {
             scrollbar_drag: None,
             divider_drag: None,
             mouse_hover_word: None,
-            frames: Default::default(),
-            bufferline_search: None,
             bufferline_buffers: Vec::new(),
         }
     }
@@ -1865,16 +1859,6 @@ impl EditorView {
         match kind {
             MouseEventKind::Down(MouseButton::Left)
                 if self
-                    .bufferline_search
-                    .as_ref()
-                    .is_some_and(|(y, columns)| *y == row && columns.contains(&column)) =>
-            {
-                return EventResult::Consumed(Some(Box::new(|compositor, _| {
-                    compositor.push(Box::new(crate::ui::bufferline_info::SearchMenu::new()));
-                })));
-            }
-            MouseEventKind::Down(MouseButton::Left)
-                if self
                     .bufferline_buffers
                     .iter()
                     .any(|(y, columns, _)| *y == row && columns.contains(&column)) =>
@@ -2443,35 +2427,17 @@ impl Component for EditorView {
             cx.editor.scroll_hints = hints;
         }
 
-        let fps = self.frames.frame(std::time::Instant::now());
-        self.bufferline_search = None;
         self.bufferline_buffers.clear();
         let mut active_tab = None;
         if use_bufferline {
             let row = area.with_height(1);
-            surface.clear_with(row, Self::bufferline_background(cx.editor));
-            let info = &config.bufferline_info;
-            let (search, info_left) =
-                crate::ui::bufferline_info::render(cx.editor, info, fps.0, row, surface);
-            self.bufferline_search = search.map(|columns| (row.y, columns));
-            let buffers = Rect::new(row.x, row.y, info_left.saturating_sub(row.x), 1);
             for (columns, doc, active) in
-                Self::render_bufferline(cx.editor, buffers, surface, config.bufferline_tabs)
+                Self::render_bufferline(cx.editor, row, surface, config.bufferline_tabs)
             {
                 if active && config.bufferline_tabs {
                     active_tab = Some(columns.clone());
                 }
                 self.bufferline_buffers.push((row.y, columns, doc));
-            }
-            if !info.is_empty() {
-                // Draw again as frames leave the last second, until the rate is 0.
-                if let (Some(at), true) = (
-                    fps.1,
-                    info.contains(&helix_view::editor::BufferlineInfo::Fps),
-                ) {
-                    cx.editor
-                        .request_redraw_at(tokio::time::Instant::from_std(at));
-                }
             }
         }
         if bufferline_separator {

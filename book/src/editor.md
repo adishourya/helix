@@ -64,7 +64,7 @@
 | `undercurl` | Whether to override automatic detection of terminal undercurl support in the event of a false negative | `false` |
 | `rulers` | List of column positions at which to display the rulers. Can be overridden by language specific `rulers` in `languages.toml` file | `[]` |
 | `bufferline` | Renders a line at the top of the editor displaying open buffers. Can be `always`, `never` or `multiple` (only shown if more than one buffer is in use) | `"never"` |
-| `bufferline-tabs` | Draws the bufferline's buffers as tabs sharing its width (left of the [bufferline info](#bufferline-info)), names centred, `●` on unsaved ones. With more tabs than fit (14 columns each), the ones around the current buffer show, with `‹`/`›` at the ends. Click a tab to switch to it. Inactive tabs are styled `ui.bufferline`, the current one `ui.bufferline.active`: giving it the editor's background makes it read as the open tab, and the bufferline's underline (`separators.bufferline`) leaves it out | `false` |
+| `bufferline-tabs` | Draws the bufferline's buffers as tabs sharing its width, names centred, `●` on unsaved ones. With more tabs than fit (14 columns each), the ones around the current buffer show, with `‹`/`›` at the ends. Click a tab to switch to it. Inactive tabs are styled `ui.bufferline`, the current one `ui.bufferline.active`: giving it the editor's background makes it read as the open tab, and the bufferline's underline (`separators.bufferline`) leaves it out | `false` |
 | `fps` | Maximum frames per second for animations (see [`smooth-scroll`](#editorsmooth-scroll-section)) and redraws triggered in the background, such as by language servers. Redraws in response to keypresses are always immediate. Set it to your monitor's refresh rate: frames beyond it are never shown | `60` |
 | `scrollbar` | Renders a scrollbar in the last column of each view. Click or drag it with the mouse to scroll. Diagnostics are marked on it in the color of their severity (theme scopes `ui.scrollbar.error`, `.warning`, `.info`, `.hint`, falling back to `error`, `warning`, ...) | `false` |
 | `breadcrumbs` | Renders a line at the top of each view showing the file and the symbols (modules, classes, functions, ...) enclosing the cursor, using the language's `tags.scm` query | `false` |
@@ -490,21 +490,6 @@ need a terminal: set `terminal`.
 
 Lenses are asked for when a file opens, when a language server asks for it, and once typing
 pauses after an edit. Their style is `ui.virtual.code-lens`.
-
-### Bufferline info
-
-`bufferline-info` (in `[editor]`) lists what the right end of the bufferline shows, in order:
-
-| Item | Shows |
-| --- | --- |
-| `search` | `search`: click it for a menu of the searches: in the current buffer (`/`), in the open buffers (`global_search_buffers`, their text as it is, unsaved changes included) and in the project (`Space` `/`) |
-| `fps` | The frames helix drew in the last second. Helix draws only when something changes, so it shows `0 fps` (dimmed) when idle. The redraws that update the number aren't counted |
-| `size` | The size of the current buffer's text, unsaved changes included (`840 KB`, `1.2 MB`) |
-
-```toml
-[editor]
-bufferline-info = ["search", "fps", "size"]  # default []
-```
 
 ### `[editor.separators]` Section
 
