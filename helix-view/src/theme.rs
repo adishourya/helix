@@ -344,41 +344,57 @@ fn build_theme_values(
     highlights.reserve(values.len());
 
     let rainbow = values.remove("rainbow");
-    for (i, style) in values
-        .remove("rainbow-brackets")
-        .or(rainbow.clone())
-        .and_then(|value| match palette.parse_style_array(value) {
+    let parse_array =
+        |value: Value, warnings: &mut Vec<String>| match palette.parse_style_array(value) {
             Ok(styles) => Some(styles),
             Err(err) => {
                 warnings.push(err);
                 None
             }
-        })
-        .unwrap_or_else(default_rainbow)
-        .into_iter()
-        .enumerate()
-    {
+        };
+    let theme_brackets = values
+        .remove("rainbow-brackets")
+        .or(rainbow.clone())
+        .and_then(|value| parse_array(value, &mut warnings));
+    let theme_indents = values
+        .remove("rainbow-indents")
+        .or(rainbow.clone())
+        .and_then(|value| parse_array(value, &mut warnings));
+    // Indent guides should be dimmer than brackets: without colours of their own, the brackets'
+    // (or the theme's own syntax colours) faded into the background.
+    let indents = theme_indents.unwrap_or_else(|| {
+        let style_of = |key: &str| {
+            let mut style = Style::default();
+            let value = values.get(key)?.clone();
+            palette.parse_style(&mut style, value).ok().map(|_| style)
+        };
+        let background = style_of("ui.background").and_then(|style| style.bg);
+        let base = theme_brackets.clone().unwrap_or_else(|| {
+            [
+                "keyword",
+                "function",
+                "type",
+                "string",
+                "constant",
+                "attribute",
+            ]
+            .into_iter()
+            .filter_map(style_of)
+            .filter(|style| matches!(style.fg, Some(Color::Rgb(..))))
+            .collect()
+        });
+        faded_rainbow(&base, background).unwrap_or_else(|| dim(default_rainbow()))
+    });
+    let brackets = theme_brackets.unwrap_or_else(default_rainbow);
+
+    for (i, style) in brackets.into_iter().enumerate() {
         let name = format!("rainbow-bracket.{i}");
         styles.insert(name.clone(), style);
         scopes.push(name);
         highlights.push(style);
         rainbow_bracket_length += 1;
     }
-    for (i, style) in values
-        .remove("rainbow-indents")
-        .or(rainbow.clone())
-        .and_then(|value| match palette.parse_style_array(value) {
-            Ok(styles) => Some(styles),
-            Err(err) => {
-                warnings.push(err);
-                None
-            }
-        })
-        // indent guides should be dimmer than brackets, by default.
-        .unwrap_or_else(|| dim(default_rainbow()))
-        .into_iter()
-        .enumerate()
-    {
+    for (i, style) in indents.into_iter().enumerate() {
         let name = format!("rainbow-indent.{i}");
         styles.insert(name.clone(), style);
         scopes.push(name);
@@ -406,6 +422,33 @@ fn build_theme_values(
         rainbow_indent_length,
         warnings,
     )
+}
+
+/// How much of a rainbow colour is left in the default indent guides: the rest is background.
+const INDENT_RAINBOW_STRENGTH: f32 = 0.25;
+
+/// `styles`' colours mostly faded into `background`, if they all are RGB (and there are at
+/// least three of them).
+fn faded_rainbow(styles: &[Style], background: Option<Color>) -> Option<Vec<Style>> {
+    let Some(Color::Rgb(br, bg, bb)) = background else {
+        return None;
+    };
+    if styles.len() < 3 {
+        return None;
+    }
+    let mix = |c: u8, b: u8| {
+        (c as f32 * INDENT_RAINBOW_STRENGTH + b as f32 * (1.0 - INDENT_RAINBOW_STRENGTH)).round()
+            as u8
+    };
+    styles
+        .iter()
+        .map(|style| match style.fg {
+            Some(Color::Rgb(r, g, b)) => {
+                Some(Style::default().fg(Color::Rgb(mix(r, br), mix(g, bg), mix(b, bb))))
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 fn default_rainbow() -> Vec<Style> {
@@ -726,6 +769,67 @@ impl TryFrom<Value> for ThemePalette {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn theme(toml: &str) -> Theme {
+        let value: Value = toml::from_str(toml).unwrap();
+        Theme::from_toml(value).0
+    }
+
+    #[test]
+    fn indent_rainbow_fades_the_bracket_colours_into_the_background() {
+        let theme = theme(
+            r##"
+            "ui.background" = { bg = "#000000" }
+            rainbow-brackets = ["#ff0000", "#00ff00", "#0000ff"]
+            "##,
+        );
+        assert_eq!(theme.get_indent_rainbow(0).fg, Some(Color::Rgb(64, 0, 0)));
+        assert_eq!(theme.get_indent_rainbow(2).fg, Some(Color::Rgb(0, 0, 64)));
+        // The brackets keep their colours.
+        assert_eq!(theme.get_bracket_rainbow(0).fg, Some(Color::Rgb(255, 0, 0)));
+    }
+
+    #[test]
+    fn indent_rainbow_uses_the_syntax_colours_without_a_rainbow() {
+        let theme = theme(
+            r##"
+            "ui.background" = { bg = "#101010" }
+            keyword = "#d0d0d0"
+            function = "#90b0f0"
+            type = { fg = "#f0c080", modifiers = ["bold"] }
+            "##,
+        );
+        assert_eq!(theme.get_indent_rainbow(0).fg, Some(Color::Rgb(64, 64, 64)));
+        assert_eq!(theme.get_indent_rainbow(1).fg, Some(Color::Rgb(48, 56, 72)));
+        assert!(!theme
+            .get_indent_rainbow(2)
+            .add_modifier
+            .contains(Modifier::BOLD));
+    }
+
+    #[test]
+    fn indent_rainbow_is_dimmed_without_rgb_colours() {
+        let theme = theme(r##""ui.background" = { bg = "black" }"##);
+        assert!(theme
+            .get_indent_rainbow(0)
+            .add_modifier
+            .contains(Modifier::DIM));
+        assert_eq!(theme.get_indent_rainbow(0).fg, Some(Color::Red));
+    }
+
+    #[test]
+    fn theme_indent_rainbow_is_used_as_is() {
+        let theme = theme(
+            r##"
+            "ui.background" = { bg = "#000000" }
+            rainbow-indents = ["#123456", "#654321"]
+            "##,
+        );
+        assert_eq!(
+            theme.get_indent_rainbow(1).fg,
+            Some(Color::Rgb(0x65, 0x43, 0x21))
+        );
+    }
 
     #[test]
     fn test_parse_style_string() {

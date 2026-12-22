@@ -160,7 +160,12 @@ Colors from the palette and modifiers may be used.
 
 The `rainbow-brackets` and `rainbow-indents` keys are used for rainbow highlights for matching brackets and indentation guides, respectively.
 They inherit their default value from the `rainbow` key, but may be specified to provide different highlighting patterns for brackets and indentation.
-For example, it may be desirable for indentation markers to be dimmer than brackets. (This is the default, when these are left unspecified.)
+For example, it may be desirable for indentation markers to be dimmer than brackets.
+
+Without `rainbow-indents` (or `rainbow`), the indent guides take the `rainbow-brackets` colours
+(or, without those either, the theme's `keyword`, `function`, `type`, `string`, `constant` and
+`attribute` colours) faded three quarters of the way into `ui.background`, so they stay subtle on
+any theme. With colours that aren't RGB, they are helix's default rainbow with the `dim` modifier.
 
 ```toml
 rainbow-brackets = ["#ff0000", "#ffa500", "#fff000", "#00ff00"]
