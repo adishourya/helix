@@ -573,6 +573,7 @@ Options for rendering vertical indent guides.
 | `character`   | Literal character to use for rendering the indent guide | `"│"`   |
 | `skip-levels` | Number of indent levels to skip                         | `0`     |
 | `rainbow`     | Whether to render indent guides in rainbow colors       | `false` |
+| `highlight-scope` | Emphasise the guide of the block the cursor is in (found by indentation), in `ui.virtual.indent-guide.active`, or the full bracket colour of its level with `rainbow` | `true` |
 
 Example:
 

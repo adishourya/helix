@@ -293,6 +293,19 @@ impl EditorView {
         // Don't flag the whitespace the user is typing as trailing.
         let trailing_whitespace_exempt_line = (is_focused && editor.mode() == Mode::Insert)
             .then(|| doc.text().char_to_line(primary_cursor));
+        let active_indent_guide =
+            (is_focused && config.indent_guides.render && config.indent_guides.highlight_scope)
+                .then(|| {
+                    let text = doc.text().slice(..);
+                    crate::ui::document::active_indent_guide(
+                        text,
+                        text.char_to_line(primary_cursor),
+                        doc.tab_width(),
+                        doc.indent_width(),
+                        inner.height as usize * 2,
+                    )
+                })
+                .flatten();
         render_document(
             surface,
             inner,
@@ -304,6 +317,7 @@ impl EditorView {
             theme,
             decorations,
             trailing_whitespace_exempt_line,
+            active_indent_guide,
         );
 
         // Gutter lines run the whole height, past the end and over virtual rows.

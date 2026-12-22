@@ -380,6 +380,7 @@ These scopes are used for theming the editor interface:
 | `ui.virtual.trailing-whitespace`  | Whitespace at the end of lines when `whitespace.render.trailing` is enabled (falls back to `error`) |
 | `ui.virtual.nbsp`                 | Visible non-breaking spaces (falls back to `warning`)                                          |
 | `ui.virtual.indent-guide`         | Vertical indent width guides                                                                   |
+| `ui.virtual.indent-guide.active`  | The guide of the block the cursor is in (falls back to `ui.linenr`)                            |
 | `ui.virtual.inlay-hint`           | Default style for inlay hints of all kinds                                                     |
 | `ui.bufferline.separator`         | The bufferline's underline (see `editor.separators`; falls back to `ui.window`)               |
 | `ui.gutter.separator`             | The `gutter-line` gutter (falls back to `ui.window`)                                          |

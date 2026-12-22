@@ -1426,6 +1426,8 @@ pub struct IndentGuidesConfig {
     pub character: char,
     pub skip_levels: u8,
     pub rainbow: bool,
+    /// Emphasise the guide of the block the cursor is in.
+    pub highlight_scope: bool,
 }
 
 impl Default for IndentGuidesConfig {
@@ -1435,6 +1437,7 @@ impl Default for IndentGuidesConfig {
             render: false,
             character: '│',
             rainbow: false,
+            highlight_scope: true,
         }
     }
 }

@@ -41,6 +41,7 @@ pub fn render_document(
     theme: &Theme,
     decorations: DecorationManager,
     trailing_whitespace_exempt_line: Option<usize>,
+    active_indent_guide: Option<ActiveIndentGuide>,
 ) {
     let mut renderer = TextRenderer::new(
         surface,
@@ -50,6 +51,7 @@ pub fn render_document(
         viewport,
     );
     renderer.trailing_whitespace_exempt_line = trailing_whitespace_exempt_line;
+    renderer.active_indent_guide = active_indent_guide;
     render_text(
         &mut renderer,
         doc.text().slice(..),
@@ -131,7 +133,11 @@ pub fn render_text(
             // in that case we don't need to draw indent guides/virtual text
             if last_line_pos.doc_line != usize::MAX {
                 // draw indent guides for the last line
-                renderer.draw_indent_guides(last_line_indent_level, last_line_pos.visual_line);
+                renderer.draw_indent_guides(
+                    last_line_indent_level,
+                    last_line_pos.visual_line,
+                    last_line_pos.doc_line,
+                );
                 is_in_indent_area = true;
                 decorations.render_virtual_lines(renderer, last_line_pos, last_line_end)
             }
@@ -195,8 +201,87 @@ pub fn render_text(
         last_line_end = grapheme.visual_pos.col + grapheme_width;
     }
 
-    renderer.draw_indent_guides(last_line_indent_level, last_line_pos.visual_line);
+    renderer.draw_indent_guides(
+        last_line_indent_level,
+        last_line_pos.visual_line,
+        last_line_pos.doc_line,
+    );
     decorations.render_virtual_lines(renderer, last_line_pos, last_line_end)
+}
+
+/// The indent guide of the block the cursor is in, emphasised over the block's lines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveIndentGuide {
+    /// The guide's index (0 is the leftmost guide).
+    pub level: usize,
+    /// The document lines it is emphasised on.
+    pub lines: std::ops::Range<usize>,
+}
+
+/// The indentation level of `line`, or `None` for a blank line.
+fn line_indent(
+    text: RopeSlice,
+    line: usize,
+    tab_width: usize,
+    indent_width: usize,
+) -> Option<usize> {
+    let slice = text.line(line);
+    slice
+        .chars()
+        .any(|ch| !ch.is_whitespace())
+        .then(|| helix_core::indent::indent_level_for_line(slice, tab_width, indent_width))
+}
+
+/// The block the cursor's line belongs to, by indentation: the lines around it indented at
+/// least as much (blank lines included), looking at most `max_scan` lines each way. On a line
+/// that opens a block (the next line is indented more), it is that block.
+pub fn active_indent_guide(
+    text: RopeSlice,
+    cursor_line: usize,
+    tab_width: usize,
+    indent_width: usize,
+    max_scan: usize,
+) -> Option<ActiveIndentGuide> {
+    let indent_width = indent_width.max(1);
+    let lines = text.len_lines();
+    let indent = |line| line_indent(text, line, tab_width, indent_width);
+    let next_non_blank = |from: usize| {
+        (from..lines.min(from + max_scan)).find_map(|line| indent(line).map(|i| (line, i)))
+    };
+    let (line, level) = match indent(cursor_line) {
+        Some(level) => (cursor_line, level),
+        // A blank line belongs to the block of the next line.
+        None => next_non_blank(cursor_line + 1)?,
+    };
+    let level = match next_non_blank(line + 1) {
+        Some((_, next)) if next > level => next,
+        _ => level,
+    };
+    if level == 0 {
+        return None;
+    }
+    let inside = |line: usize| indent(line).is_none_or(|i| i >= level);
+    let low = cursor_line.saturating_sub(max_scan);
+    let mut start = cursor_line;
+    while start > low && inside(start - 1) {
+        start -= 1;
+    }
+    let high = lines.min(cursor_line + max_scan);
+    let mut end = cursor_line + 1;
+    while end < high && inside(end) {
+        end += 1;
+    }
+    // Blank lines at the edges are not part of the block.
+    while start < end && indent(start).is_none() {
+        start += 1;
+    }
+    while end > start && indent(end - 1).is_none() {
+        end -= 1;
+    }
+    Some(ActiveIndentGuide {
+        level: level - 1,
+        lines: start..end,
+    })
 }
 
 /// Returns the char index at which the run of whitespace at the end of `line` starts, or
@@ -230,6 +315,9 @@ pub struct TextRenderer<'a> {
     pub indent_guide_char: String,
     pub indent_guide_style: Style,
     pub indent_guide_rainbow: bool,
+    /// The indent guide to emphasise, and its style (unless rainbow).
+    pub active_indent_guide: Option<ActiveIndentGuide>,
+    pub indent_guide_active_style: Style,
     pub theme: &'a Theme,
     pub newline: String,
     pub nbsp: String,
@@ -337,6 +425,13 @@ impl<'a> TextRenderer<'a> {
             nbsp_style,
             indent_guide_char: editor_config.indent_guides.character.into(),
             indent_guide_rainbow: editor_config.indent_guides.rainbow,
+            active_indent_guide: None,
+            indent_guide_active_style: indent_guide_style.patch(
+                theme
+                    .try_get_exact("ui.virtual.indent-guide.active")
+                    .or_else(|| theme.try_get_exact("ui.linenr"))
+                    .unwrap_or_else(|| theme.get("ui.virtual.whitespace")),
+            ),
             theme,
             newline,
             nbsp,
@@ -503,7 +598,7 @@ impl<'a> TextRenderer<'a> {
     /// Overlay indentation guides ontop of a rendered line
     /// The indentation level is computed in `draw_lines`.
     /// Therefore this function must always be called afterwards.
-    pub fn draw_indent_guides(&mut self, indent_level: usize, mut row: u16) {
+    pub fn draw_indent_guides(&mut self, indent_level: usize, mut row: u16, doc_line: usize) {
         if !self.draw_indent_guides || self.offset.row > row as usize {
             return;
         }
@@ -522,11 +617,19 @@ impl<'a> TextRenderer<'a> {
                 as u16;
             let y = self.viewport.y + row;
             debug_assert!(self.surface.in_bounds(x, y));
-            let indent_guide_style = if self.indent_guide_rainbow {
-                self.indent_guide_style
-                    .patch(self.theme.get_indent_rainbow(i))
-            } else {
-                self.indent_guide_style
+            let active = self
+                .active_indent_guide
+                .as_ref()
+                .is_some_and(|guide| guide.level == i && guide.lines.contains(&doc_line));
+            let indent_guide_style = match (active, self.indent_guide_rainbow) {
+                (true, true) => self
+                    .indent_guide_style
+                    .patch(self.theme.get_bracket_rainbow(i)),
+                (true, false) => self.indent_guide_active_style,
+                (false, true) => self
+                    .indent_guide_style
+                    .patch(self.theme.get_indent_rainbow(i)),
+                (false, false) => self.indent_guide_style,
             };
             self.surface
                 .set_string(x, y, &self.indent_guide_char, indent_guide_style)
@@ -710,5 +813,67 @@ mod tests {
         assert_eq!(usize::MAX, trailing_whitespace_start_of_line(text, 3));
         // last line without a line ending
         assert_eq!(25, trailing_whitespace_start_of_line(text, 4));
+    }
+}
+
+#[cfg(test)]
+mod active_indent_guide_test {
+    use super::{active_indent_guide, ActiveIndentGuide};
+    use helix_core::Rope;
+
+    const PY: &str = "\
+class Shape:
+    def area(self):
+        w = self.w
+
+        return w * self.h
+
+    def name(self):
+        return 'shape'
+print(1)
+";
+
+    fn guide(cursor_line: usize) -> Option<ActiveIndentGuide> {
+        let text = Rope::from(PY);
+        active_indent_guide(text.slice(..), cursor_line, 4, 4, 100)
+    }
+
+    #[test]
+    fn inside_a_function_body() {
+        // On `w = self.w`: the body of `area`, across its blank line.
+        assert_eq!(
+            guide(2),
+            Some(ActiveIndentGuide {
+                level: 1,
+                lines: 2..5
+            })
+        );
+        // On the blank line in it: the same block.
+        assert_eq!(guide(3), guide(2));
+    }
+
+    #[test]
+    fn on_a_line_that_opens_a_block() {
+        // On `def area(self):`: its body.
+        assert_eq!(
+            guide(1),
+            Some(ActiveIndentGuide {
+                level: 1,
+                lines: 1..5
+            })
+        );
+        // On `class Shape:`: the class body, without the blank line after `area`.
+        assert_eq!(
+            guide(0),
+            Some(ActiveIndentGuide {
+                level: 0,
+                lines: 0..8
+            })
+        );
+    }
+
+    #[test]
+    fn top_level_code_has_no_guide() {
+        assert_eq!(guide(8), None);
     }
 }

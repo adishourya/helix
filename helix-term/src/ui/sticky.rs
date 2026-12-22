@@ -222,6 +222,7 @@ pub fn render(
             theme,
             DecorationManager::default(),
             None,
+            None,
         );
         surface.set_style(full_row, style);
     }
