@@ -306,3 +306,37 @@ async fn folds_can_say_how_many_lines_they_hide() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_terminal_can_draw_the_primary_block_cursor() -> anyhow::Result<()> {
+    for terminal in [false, true] {
+        let f = file(".txt", "abcdef\nabcdef\n")?;
+        let mut config = numbers_config();
+        config.editor.terminal_block_cursor = terminal;
+        let mut app = app(config, &f)?;
+        test_key_sequence(
+            &mut app,
+            // Two cursors: the primary one on the second line.
+            Some("lC"),
+            Some(&|app| {
+                let pos = app.editor.cursor().0.expect("cursor should be visible");
+                let (x, y) = (pos.col as u16, pos.row as u16);
+                let screen = app.screen();
+                let painted = |x: u16, y: u16| {
+                    let (cell, plain) = (&screen[(x, y)], &screen[(x + 2, y)]);
+                    (cell.fg, cell.bg, cell.modifier) != (plain.fg, plain.bg, plain.modifier)
+                };
+                assert_eq!(painted(x, y), !terminal, "the primary cursor");
+                let other = if y == 0 || !painted(x, y - 1) {
+                    y + 1
+                } else {
+                    y - 1
+                };
+                assert!(painted(x, other), "the other cursor is always painted");
+            }),
+            false,
+        )
+        .await?;
+    }
+    Ok(())
+}

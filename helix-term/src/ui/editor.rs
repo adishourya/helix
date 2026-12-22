@@ -230,7 +230,7 @@ impl EditorView {
                 view,
                 theme,
                 &config.cursor_shape,
-                self.terminal_focused,
+                self.terminal_focused && !config.terminal_block_cursor,
             ));
             if let Some(overlay) = Self::highlight_focused_view_elements(view, doc, theme) {
                 overlays.push(overlay);
@@ -934,7 +934,7 @@ impl EditorView {
         view: &View,
         theme: &Theme,
         cursor_shape_config: &CursorShapeConfig,
-        is_terminal_focused: bool,
+        paint_primary_block: bool,
     ) -> OverlayHighlights {
         let text = doc.text().slice(..);
         let selection = doc.selection(view.id);
@@ -982,7 +982,7 @@ impl EditorView {
 
             // Special-case: cursor at end of the rope.
             if range.head == range.anchor && range.head == text.len_chars() {
-                if !selection_is_primary || (cursor_is_block && is_terminal_focused) {
+                if !selection_is_primary || (cursor_is_block && paint_primary_block) {
                     // Bar and underline cursors are drawn by the terminal
                     // BUG: If the editor area loses focus while having a bar or
                     // underline cursor (eg. when a regex prompt has focus) then
@@ -1006,16 +1006,16 @@ impl EditorView {
                     };
                 spans.push((selection_scope, range.anchor..selection_end));
                 // add block cursors
-                // skip primary cursor if terminal is unfocused - terminal cursor is used in that case
-                if !selection_is_primary || (cursor_is_block && is_terminal_focused) {
+                // skip primary cursor if the terminal draws it: when unfocused, or by config
+                if !selection_is_primary || (cursor_is_block && paint_primary_block) {
                     spans.push((cursor_scope, cursor_start..range.head));
                 }
             } else {
                 // Reverse case.
                 let cursor_end = next_grapheme_boundary(text, range.head);
                 // add block cursors
-                // skip primary cursor if terminal is unfocused - terminal cursor is used in that case
-                if !selection_is_primary || (cursor_is_block && is_terminal_focused) {
+                // skip primary cursor if the terminal draws it: when unfocused, or by config
+                if !selection_is_primary || (cursor_is_block && paint_primary_block) {
                     spans.push((cursor_scope, range.head..cursor_end));
                 }
                 // non block cursors look like they exclude the cursor
@@ -2615,8 +2615,8 @@ impl Component for EditorView {
 
     fn cursor(&self, _area: Rect, editor: &Editor) -> (Option<Position>, CursorKind) {
         match editor.cursor() {
-            // all block cursors are drawn manually
-            (pos, CursorKind::Block) => {
+            // all block cursors are drawn manually, unless the terminal draws the primary one
+            (pos, CursorKind::Block) if !editor.config().terminal_block_cursor => {
                 if self.terminal_focused {
                     (pos, CursorKind::Hidden)
                 } else {

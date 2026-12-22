@@ -249,6 +249,10 @@ Valid values for these options are `block`, `bar`, `underline`, or `hidden`.
 | `insert` | Cursor shape in [insert mode][insert mode] | `"block"` |
 | `select` | Cursor shape in [select mode][select mode] | `"block"` |
 
+Helix paints block cursors itself, in the theme's `ui.cursor` colors. With `editor.terminal-block-cursor = true`
+(default `false`) the terminal draws the primary one, in the terminal's cursor color, as it does bars and underlines:
+for terminals that animate their cursor. It's not shown while a prompt or picker has the cursor.
+
 [normal mode]: ./keymap.md#normal-mode
 [insert mode]: ./keymap.md#insert-mode
 [select mode]: ./keymap.md#select--extend-mode

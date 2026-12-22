@@ -567,6 +567,10 @@ pub struct Config {
     pub statusline: StatusLineConfig,
     /// Shape for cursor in each mode
     pub cursor_shape: CursorShapeConfig,
+    /// Let the terminal draw the primary cursor when it's a block, as it does bars and
+    /// underlines, instead of painting its cell with `ui.cursor`. For terminals that animate
+    /// their cursor. Defaults to false.
+    pub terminal_block_cursor: bool,
     /// Set to `true` to override automatic detection of terminal truecolor support in the event of a false negative. Defaults to `false`.
     pub true_color: bool,
     /// Set to `true` to override automatic detection of terminal undercurl support in the event of a false negative. Defaults to `false`.
@@ -1633,6 +1637,7 @@ impl Default for Config {
             file_explorer: FileExplorerConfig::default(),
             statusline: StatusLineConfig::default(),
             cursor_shape: CursorShapeConfig::default(),
+            terminal_block_cursor: false,
             true_color: false,
             undercurl: false,
             search: SearchConfig::default(),
