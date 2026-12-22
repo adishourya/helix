@@ -146,6 +146,15 @@ impl<'a> DecorationManager<'a> {
         for (decoration, _) in &mut self.decorations {
             virt_off += decoration.render_virt_lines(renderer, pos, virt_off);
         }
+        // The rows taken under the line, for the gutter's marker.
+        for row in 1..virt_off.row {
+            let Some(y) = renderer.surface_row(pos.visual_line + row as u16) else {
+                continue;
+            };
+            if y < renderer.viewport.bottom() {
+                renderer.inserted_rows.push(y);
+            }
+        }
     }
 }
 

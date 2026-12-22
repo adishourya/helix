@@ -151,6 +151,8 @@ pub struct TextFormat {
     pub wrap_indicator_highlight: Option<Highlight>,
     pub viewport_width: u16,
     pub soft_wrap_at_text_width: bool,
+    /// Shows how many lines a fold hides after its marker: `⋯ 12`.
+    pub fold_line_count: bool,
 }
 
 // test implementation is basically only used for testing or when softwrap is always disabled
@@ -165,6 +167,7 @@ impl Default for TextFormat {
             viewport_width: 17,
             wrap_indicator_highlight: None,
             soft_wrap_at_text_width: false,
+            fold_line_count: false,
         }
     }
 }
@@ -270,47 +273,54 @@ impl<'t> DocumentFormatter<'t> {
     }
 
     fn advance_grapheme(&mut self, col: usize, char_pos: usize) -> Option<GraphemeWithSource<'t>> {
-        let (grapheme, source) =
-            if let Some((grapheme, highlight)) = self.next_inline_annotation_grapheme(char_pos) {
-                (grapheme.into(), GraphemeSource::VirtualText { highlight })
-            } else if let Some(fold_end) = self
-                .annotations
-                .fold_at(char_pos)
-                .map(|end| end.min(self.text.len_chars()))
-                .filter(|&end| end > char_pos)
-            {
-                // the folded text is replaced by a single placeholder grapheme
-                // that spans all hidden chars
-                self.graphemes = self.text.slice(fold_end..).graphemes();
-                self.annotations.skip_hidden(fold_end);
-                (
-                    FOLD_MARKER.into(),
-                    GraphemeSource::Document {
-                        codepoints: (fold_end - char_pos) as u32,
-                    },
-                )
-            } else if let Some(grapheme) = self.graphemes.next() {
-                let codepoints = grapheme.len_chars() as u32;
-
-                let overlay = self.annotations.overlay_at(char_pos);
-                let grapheme = match overlay {
-                    Some((overlay, _)) => overlay.grapheme.as_str().into(),
-                    None => Cow::from(grapheme).into(),
-                };
-
-                (grapheme, GraphemeSource::Document { codepoints })
+        let (grapheme, source) = if let Some((grapheme, highlight)) =
+            self.next_inline_annotation_grapheme(char_pos)
+        {
+            (grapheme.into(), GraphemeSource::VirtualText { highlight })
+        } else if let Some(fold_end) = self
+            .annotations
+            .fold_at(char_pos)
+            .map(|end| end.min(self.text.len_chars()))
+            .filter(|&end| end > char_pos)
+        {
+            // the folded text is replaced by a single placeholder grapheme
+            // that spans all hidden chars
+            self.graphemes = self.text.slice(fold_end..).graphemes();
+            self.annotations.skip_hidden(fold_end);
+            let marker = if self.text_fmt.fold_line_count {
+                let hidden = self.text.char_to_line(fold_end) - self.text.char_to_line(char_pos);
+                format!("{FOLD_MARKER} {hidden}").into()
             } else {
-                if self.exhausted {
-                    return None;
-                }
-                self.exhausted = true;
-                // EOF grapheme is required for rendering
-                // and correct position computations
-                return Some(GraphemeWithSource {
-                    grapheme: Grapheme::Other { g: " ".into() },
-                    source: GraphemeSource::Document { codepoints: 0 },
-                });
+                FOLD_MARKER.into()
             };
+            (
+                marker,
+                GraphemeSource::Document {
+                    codepoints: (fold_end - char_pos) as u32,
+                },
+            )
+        } else if let Some(grapheme) = self.graphemes.next() {
+            let codepoints = grapheme.len_chars() as u32;
+
+            let overlay = self.annotations.overlay_at(char_pos);
+            let grapheme = match overlay {
+                Some((overlay, _)) => overlay.grapheme.as_str().into(),
+                None => Cow::from(grapheme).into(),
+            };
+
+            (grapheme, GraphemeSource::Document { codepoints })
+        } else {
+            if self.exhausted {
+                return None;
+            }
+            self.exhausted = true;
+            // EOF grapheme is required for rendering
+            // and correct position computations
+            return Some(GraphemeWithSource {
+                grapheme: Grapheme::Other { g: " ".into() },
+                source: GraphemeSource::Document { codepoints: 0 },
+            });
+        };
 
         let grapheme = GraphemeWithSource::new(grapheme, col, self.text_fmt.tab_width, source);
 

@@ -42,7 +42,7 @@ pub fn render_document(
     decorations: DecorationManager,
     trailing_whitespace_exempt_line: Option<usize>,
     active_indent_guide: Option<ActiveIndentGuide>,
-) {
+) -> Vec<u16> {
     let mut renderer = TextRenderer::new(
         surface,
         doc,
@@ -62,7 +62,8 @@ pub fn render_document(
         overlay_highlights,
         theme,
         decorations,
-    )
+    );
+    renderer.inserted_rows
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -342,6 +343,9 @@ pub struct TextRenderer<'a> {
     pub draw_indent_guides: bool,
     pub viewport: Rect,
     pub offset: Position,
+    /// The surface rows that annotations inserted between the lines (notebook output, code
+    /// lenses, inline diagnostics): rows without a line number.
+    pub inserted_rows: Vec<u16>,
 }
 
 pub struct GraphemeStyle {
@@ -449,6 +453,7 @@ impl<'a> TextRenderer<'a> {
             draw_indent_guides: editor_config.indent_guides.render,
             viewport,
             offset,
+            inserted_rows: Vec::new(),
         }
     }
     /// Draws a single `grapheme` at the current render position with a specified `style`.
@@ -570,6 +575,15 @@ impl<'a> TextRenderer<'a> {
                 // `render-whitespace` pads. A single `set_grapheme` would pack
                 // them into one wide cell and leave the rest unstyled.
                 self.surface.set_tab(x, y, &grapheme, style);
+            } else if grapheme.len() > 3
+                && helix_core::unicode::segmentation::UnicodeSegmentation::graphemes(
+                    &*grapheme, true,
+                )
+                .nth(1)
+                .is_some()
+            {
+                // A placeholder of several graphemes (a fold's `⋯ 12`): one cell each.
+                self.surface.set_stringn(x, y, &grapheme, width, style);
             } else {
                 self.surface.set_grapheme(x, y, &grapheme, width, style);
             }
@@ -637,7 +651,7 @@ impl<'a> TextRenderer<'a> {
     }
 
     /// The surface row of row `y` of the text area, or `None` if it is scrolled out of view.
-    fn surface_row(&self, y: u16) -> Option<u16> {
+    pub(crate) fn surface_row(&self, y: u16) -> Option<u16> {
         let row = (y as usize).checked_sub(self.offset.row)?;
         Some(row as u16 + self.viewport.y)
     }

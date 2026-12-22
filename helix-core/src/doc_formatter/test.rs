@@ -13,6 +13,7 @@ impl TextFormat {
             // use a prime number to allow lining up too often with repeat
             viewport_width: 17,
             soft_wrap_at_text_width: false,
+            fold_line_count: false,
         }
     }
 }
@@ -240,6 +241,21 @@ fn fold() {
         fold_text(FOLD_TEXT, true, std::slice::from_ref(&fold)),
         "fn a() {⋯} \nz \n "
     );
+}
+
+#[test]
+fn fold_line_count() {
+    let fold = 8..17;
+    let mut annotations = TextAnnotations::default();
+    annotations.add_folds(std::slice::from_ref(&fold));
+    let format = TextFormat {
+        fold_line_count: true,
+        ..TextFormat::new_test(false)
+    };
+    let res = DocumentFormatter::new_at_prev_checkpoint(FOLD_TEXT.into(), &format, &annotations, 0)
+        .collect_to_str();
+    // `{` to `}`: three lines hidden.
+    assert_eq!(res, "fn a() {⋯ 3} \nz \n ");
 }
 
 #[test]

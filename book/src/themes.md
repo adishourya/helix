@@ -347,6 +347,7 @@ These scopes are used for theming the editor interface:
 | `ui.gutter.fold.folded`           | Fold gutter indicator for folded lines (falls back to `ui.linenr.selected`)                    |
 | `ui.linenr`                       | Line numbers                                                                                   |
 | `ui.linenr.selected`              | Line number for the line the cursor is on                                                      |
+| `ui.linenr.selected.insert`       | With `gutters.line-numbers.mode-tint`, its colour in insert mode (`.select`: select mode; else the `ui.statusline.<mode>` background) |
 | `ui.statusline`                   | Statusline                                                                                     |
 | `ui.statusline.inactive`          | Statusline (unfocused document)                                                                |
 | `ui.statusline.normal`            | Statusline mode during normal mode ([only if `editor.color-modes` is enabled][editor-section]) |
@@ -359,6 +360,7 @@ These scopes are used for theming the editor interface:
 | `ui.breadcrumbs.separator`        | Style for separators in the breadcrumbs line (falls back to `ui.virtual`)                      |
 | `ui.bufferline.active`            | Style for the active buffer in buffer line (with tabs, give it the editor's background)       |
 | `ui.bufferline.background`        | Style for bufferline background                                                                |
+| `ui.bufferline.number`            | With `editor.bufferline-tab-numbers`, the tab numbers (else the tab's style, dimmed)          |
 | `ui.popup`                        | Documentation popups (e.g. Space + k)                                                          |
 | `ui.popup.info`                   | Prompt for multiple key options                                                                |
 | `ui.popup.shadow`                 | Drop shadow of popups, menus and pickers (see `editor.popup`)                                  |

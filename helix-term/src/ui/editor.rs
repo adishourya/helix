@@ -309,7 +309,7 @@ impl EditorView {
                     )
                 })
                 .flatten();
-        render_document(
+        let inserted_rows = render_document(
             surface,
             inner,
             doc,
@@ -322,6 +322,25 @@ impl EditorView {
             trailing_whitespace_exempt_line,
             active_indent_guide,
         );
+
+        // The rows annotations inserted have no line number: mark them, as wrapped rows are.
+        if let Some(marker) = &config.ghost_linenr_marker {
+            if !gutter_overflow {
+                let mut x = inner.x - view.gutter_offset(doc);
+                for gutter in view.gutters() {
+                    let width = gutter.width(view, doc);
+                    if *gutter == helix_view::editor::GutterType::LineNumbers {
+                        let style = theme.get("ui.gutter").patch(theme.get("ui.linenr"));
+                        let text = format!("{:>1$}", marker.as_str(), width);
+                        for &y in &inserted_rows {
+                            surface.set_stringn(x, y, &text, width, style);
+                        }
+                        break;
+                    }
+                    x += width as u16;
+                }
+            }
+        }
 
         // Gutter lines run the whole height, past the end and over virtual rows.
         if !gutter_overflow {
@@ -1055,6 +1074,7 @@ impl EditorView {
         surface: &mut Surface,
         tabs: bool,
     ) -> Vec<(ops::Range<u16>, helix_view::DocumentId, bool)> {
+        let numbered = editor.config().bufferline_tab_numbers;
         let scratch = PathBuf::from(SCRATCH_BUFFER_NAME); // default filename to use for scratch buffer
         surface.clear_with(viewport, Self::bufferline_background(editor));
 
@@ -1116,12 +1136,18 @@ impl EditorView {
                 }
                 // More tabs than fit: say so at the ends.
                 let mut label = name(doc);
+                // Its number, as `:buffer-goto` counts.
+                let number = if numbered {
+                    format!("{} ", index + 1)
+                } else {
+                    String::new()
+                };
+                label.insert_str(0, &number);
                 if doc.is_modified() {
                     label.push_str(" ●");
                 }
-                if i == 0 && first > 0 {
-                    label.insert_str(0, "‹ ");
-                }
+                let arrow = if i == 0 && first > 0 { "‹ " } else { "" };
+                label.insert_str(0, arrow);
                 if i + 1 == count && first + count < docs.len() {
                     label.push_str(" ›");
                 }
@@ -1131,6 +1157,17 @@ impl EditorView {
                     helix_core::unicode::width::UnicodeWidthStr::width(label.as_str()) as u16;
                 let left = x + (width.saturating_sub(label_width)) / 2;
                 surface.set_stringn(left, viewport.y, &label, room, style);
+                // The number dimmed (without its space), where it fits.
+                let digits = number.len().saturating_sub(1) as u16;
+                let start = left + arrow.chars().count() as u16;
+                if digits > 0 && start + digits <= left + label_width {
+                    let number_style = editor
+                        .theme
+                        .try_get_exact("ui.bufferline.number")
+                        .map(|number| style.patch(number))
+                        .unwrap_or_else(|| style.add_modifier(Modifier::DIM));
+                    surface.set_style(Rect::new(start, viewport.y, digits, 1), number_style);
+                }
                 placed.push((x..x + width, doc.id(), is_active));
                 x += width;
             }
@@ -1251,7 +1288,17 @@ impl EditorView {
                 if let Some(style) =
                     gutter(pos.doc_line, selected, pos.first_visual_line, &mut text)
                 {
-                    renderer.set_stringn(x, y, &text, width, gutter_style.patch(style));
+                    // Text narrower than the gutter is right-aligned, the rest left plain (a
+                    // boxed line number is just the number).
+                    let text_width = text.width().min(width);
+                    if text_width < width {
+                        renderer.set_style(
+                            Rect::new(x, y, (width - text_width) as u16, 1),
+                            gutter_style,
+                        );
+                    }
+                    let x = x + (width - text_width) as u16;
+                    renderer.set_stringn(x, y, &text, text_width, gutter_style.patch(style));
                 } else {
                     renderer.set_style(
                         Rect {

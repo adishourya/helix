@@ -2777,6 +2777,7 @@ impl Document {
             wrap_indicator_highlight: theme
                 .and_then(|theme| theme.find_highlight("ui.virtual.wrap")),
             soft_wrap_at_text_width,
+            fold_line_count: config.fold_line_count,
         }
     }
 

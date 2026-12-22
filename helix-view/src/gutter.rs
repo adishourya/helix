@@ -3,7 +3,7 @@ use std::fmt::Write;
 use helix_core::syntax::config::LanguageServerFeature;
 
 use crate::{
-    editor::GutterType,
+    editor::{CurrentLineNumber, GutterType},
     graphics::{Style, UnderlineStyle},
     Document, Editor, Theme, View,
 };
@@ -231,45 +231,101 @@ pub fn line_numbers<'doc>(
         .text()
         .char_to_line(doc.selection(view.id).primary().cursor(text));
 
-    let line_number = editor.config().line_number;
-    let ghost = editor.config().ghost_linenr_marker.clone();
+    let config = editor.config();
+    let line_number = config.line_number;
+    let ghost = config.ghost_linenr_marker.clone();
     let mode = editor.mode;
+    let numbers = view.gutters.line_numbers;
+    drop(config);
+    let current_style = current_line_number_style(theme, mode, numbers);
 
     Box::new(
         move |line: usize, selected: bool, first_visual_line: bool, out: &mut String| {
             if line == last_line_in_view && !draw_last {
-                write!(out, "{:>1$}", ghost.as_str(), width).unwrap();
-                Some(linenr)
-            } else {
-                use crate::{document::Mode, editor::LineNumber};
-
-                let relative = line_number == LineNumber::Relative
-                    && mode != Mode::Insert
-                    && is_focused
-                    && current_line != line;
-
-                let display_num = if relative {
-                    current_line.abs_diff(line)
-                } else {
-                    line + 1
-                };
-
-                let style = if selected && is_focused {
-                    linenr_select
-                } else {
-                    linenr
-                };
-
-                if first_visual_line {
-                    write!(out, "{:>1$}", display_num, width).unwrap();
-                } else {
-                    write!(out, "{:>1$}", " ", width).unwrap();
-                }
-
-                first_visual_line.then_some(style)
+                let marker = ghost.as_ref().map_or("~", |marker| marker.as_str());
+                write!(out, "{:>1$}", marker, width).unwrap();
+                return Some(linenr);
             }
+            if !first_visual_line {
+                // A row the line soft-wraps onto.
+                let marker = ghost.as_ref()?;
+                write!(out, "{:>1$}", marker.as_str(), width).unwrap();
+                return Some(linenr);
+            }
+            use crate::{document::Mode, editor::LineNumber};
+
+            let relative = line_number == LineNumber::Relative
+                && mode != Mode::Insert
+                && is_focused
+                && current_line != line;
+
+            let display_num = if relative {
+                current_line.abs_diff(line)
+            } else {
+                line + 1
+            };
+
+            if is_focused && line == current_line {
+                if numbers.current == CurrentLineNumber::Boxed {
+                    // Only the number (and a pad, when it fits) is boxed: the gutter
+                    // right-aligns text narrower than itself.
+                    let number = display_num.to_string();
+                    if number.len() < width {
+                        out.push(' ');
+                    }
+                    out.push_str(&number);
+                } else {
+                    write!(out, "{:>1$}", display_num, width).unwrap();
+                }
+                return Some(current_style);
+            }
+
+            write!(out, "{:>1$}", display_num, width).unwrap();
+            Some(if selected && is_focused {
+                linenr_select
+            } else {
+                linenr
+            })
         },
     )
+}
+
+/// The style of the cursor's line number: `ui.linenr.selected`, in the mode's colour with
+/// `mode-tint`, and as a filled box (the colour behind, the editor's background in front) when
+/// `current = "boxed"`.
+fn current_line_number_style(
+    theme: &Theme,
+    mode: crate::document::Mode,
+    numbers: crate::editor::GutterLineNumbersConfig,
+) -> Style {
+    use crate::document::Mode;
+    let mut style = theme.get("ui.linenr.selected");
+    if numbers.mode_tint && mode != Mode::Normal {
+        let name = match mode {
+            Mode::Insert => "insert",
+            Mode::Select => "select",
+            Mode::Normal => "normal",
+        };
+        let tint = theme
+            .try_get_exact(&format!("ui.linenr.selected.{name}"))
+            .and_then(|tint| tint.fg)
+            .or_else(|| {
+                theme
+                    .try_get_exact(&format!("ui.statusline.{name}"))
+                    .and_then(|line| line.bg)
+            });
+        if let Some(tint) = tint {
+            style = style.fg(tint);
+        }
+    }
+    if numbers.current == CurrentLineNumber::Boxed {
+        let background = theme.get("ui.background").bg;
+        return match (style.fg, background) {
+            (Some(fill), Some(background)) => style.fg(background).bg(fill),
+            _ => style.add_modifier(crate::graphics::Modifier::REVERSED),
+        };
+    }
+    style
 }
 
 /// The width of a "line-numbers" gutter
@@ -496,7 +552,10 @@ mod tests {
 
         let gutters = GutterConfig {
             layout: vec![GutterType::Diagnostics, GutterType::LineNumbers],
-            line_numbers: GutterLineNumbersConfig { min_width: 10 },
+            line_numbers: GutterLineNumbersConfig {
+                min_width: 10,
+                ..Default::default()
+            },
             ..Default::default()
         };
 
@@ -520,7 +579,10 @@ mod tests {
     fn test_line_numbers_gutter_width_resizes() {
         let gutters = GutterConfig {
             layout: vec![GutterType::Diagnostics, GutterType::LineNumbers],
-            line_numbers: GutterLineNumbersConfig { min_width: 1 },
+            line_numbers: GutterLineNumbersConfig {
+                min_width: 1,
+                ..Default::default()
+            },
             ..Default::default()
         };
 

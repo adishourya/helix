@@ -34,4 +34,5 @@ mod test {
     mod smooth_scroll;
     mod splits;
     mod sticky_scroll;
+    mod touches;
 }

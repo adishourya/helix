@@ -49,7 +49,8 @@
 | `cursorcolumn` | Highlight all columns with a cursor | `false` |
 | `continue-comments` | if helix should automatically add a line comment token if you create a new line inside a comment. | `true` |
 | `fold-marker` | The mark on folded lines in the `fold` gutter, one character one column wide (a space hides it). Overrides [`gutters.fold.folded`](#editorguttersfold-section) | `"›"` |
-| `ghost-linenr-marker` | What the line-number gutter shows on the empty line after the file's last line break, one character one column wide (a space hides it) | `"~"` |
+| `ghost-linenr-marker` | What the line-number gutter shows on rows without a line number: rows a line soft-wraps onto, rows inserted between lines (notebook output, code-lens run buttons, inline diagnostics) and the empty line after the file's last line break. One character, one column wide. Unset, the last line shows `~` and the others are blank | unset |
+| `fold-line-count` | Shows how many lines a fold hides after its marker: `fn a() {⋯ 12}` | `false` |
 | `gutters` | Gutters to display: Available are `diagnostics` and `diff` and `line-numbers` and `spacer` and `code-action-hint` and `fold` and `gutter-line` (a vertical line), note that `diagnostics` also includes other features like breakpoints, 1-width padding will be inserted if gutters is non-empty | `["diagnostics", "spacer", "line-numbers", "spacer", "diff"]` |
 | `auto-completion` | Enable automatic pop up of auto-completion | `true` |
 | `path-completion` | Enable filepath completion. Show files and directories if an existing path at the cursor was recognized, either absolute or relative to the current opened document or current working directory (if the buffer is not yet saved). Defaults to true. | `true` |
@@ -64,6 +65,7 @@
 | `undercurl` | Whether to override automatic detection of terminal undercurl support in the event of a false negative | `false` |
 | `rulers` | List of column positions at which to display the rulers. Can be overridden by language specific `rulers` in `languages.toml` file | `[]` |
 | `bufferline` | Renders a line at the top of the editor displaying open buffers. Can be `always`, `never` or `multiple` (only shown if more than one buffer is in use) | `"never"` |
+| `bufferline-tab-numbers` | With `bufferline-tabs`, puts each tab's number before its name, dimmed (`ui.bufferline.number`): the number [`:buffer-goto`](./generated/typable-cmd.md) takes | `false` |
 | `bufferline-tabs` | Draws the bufferline's buffers as tabs sharing its width, names centred, `●` on unsaved ones. With more tabs than fit (14 columns each), the ones around the current buffer show, with `‹`/`›` at the ends. Click a tab to switch to it. Inactive tabs are styled `ui.bufferline`, the current one `ui.bufferline.active`: giving it the editor's background makes it read as the open tab, and the bufferline's underline (`separators.bufferline`) leaves it out | `false` |
 | `fps` | Maximum frames per second for animations (see [`smooth-scroll`](#editorsmooth-scroll-section)) and redraws triggered in the background, such as by language servers. Redraws in response to keypresses are always immediate. Set it to your monitor's refresh rate: frames beyond it are never shown | `60` |
 | `scrollbar` | Renders a scrollbar in the last column of each view. Click or drag it with the mouse to scroll. Diagnostics are marked on it in the color of their severity (theme scopes `ui.scrollbar.error`, `.warning`, `.info`, `.hint`, falling back to `error`, `warning`, ...) | `false` |
@@ -622,12 +624,16 @@ Options for the line number gutter
 | Key         | Description                             | Default |
 | ---         | ---                                     | ---     |
 | `min-width` | The minimum number of characters to use | `3`     |
+| `current`   | How the cursor's line number is drawn: `plain`, or `boxed`: in a filled box, the colour of `ui.linenr.selected` behind the number and the editor's background in front (one digit and a pad make a square) | `"plain"` |
+| `mode-tint` | Colours the cursor's line number (or its box) by mode in insert and select mode: `ui.linenr.selected.insert` / `.select`, else the background of `ui.statusline.insert` / `.select` | `false` |
 
 Example:
 
 ```toml
 [editor.gutters.line-numbers]
 min-width = 1
+current = "boxed"
+mode-tint = true
 ```
 
 #### `[editor.gutters.diagnostics]` Section

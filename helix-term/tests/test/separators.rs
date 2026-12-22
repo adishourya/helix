@@ -265,7 +265,7 @@ async fn fold_and_ghost_line_markers_are_configurable() -> anyhow::Result<()> {
     ];
     let mut config = config(false, layout);
     config.editor.fold_marker = Some(Marker::try_from("+".to_string()).unwrap());
-    config.editor.ghost_linenr_marker = Marker::try_from(" ".to_string()).unwrap();
+    config.editor.ghost_linenr_marker = Some(Marker::try_from(" ".to_string()).unwrap());
     let text = "fn a() {\n    x\n}\nfn z() {}\n";
     let s = screen_after(config, ".rs", text, Some("za")).await?;
     // Folded `fn a() {` on the first row, `fn z` on the second, then the ghost line.

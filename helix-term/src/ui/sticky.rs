@@ -193,7 +193,11 @@ pub fn render(
             let mut gutter = gutter_type.style(editor, doc, view, theme, false);
             let mut marks = String::with_capacity(width);
             if let Some(mark_style) = gutter(line, false, true, &mut marks) {
-                surface.set_stringn(x, y, &marks, width, gutter_style.patch(mark_style));
+                // Right-aligned, as in the view's gutter.
+                let marks_width =
+                    helix_core::unicode::width::UnicodeWidthStr::width(marks.as_str()).min(width);
+                let x = x + (width - marks_width) as u16;
+                surface.set_stringn(x, y, &marks, marks_width, gutter_style.patch(mark_style));
             }
             x += width as u16;
         }

@@ -378,6 +378,25 @@ fn buffer_previous(
     Ok(())
 }
 
+/// Switches to the buffer at a position in the bufferline, counting from 1; 0 is the last one.
+fn buffer_goto(cx: &mut compositor::Context, args: Args, event: PromptEvent) -> anyhow::Result<()> {
+    if event != PromptEvent::Validate {
+        return Ok(());
+    }
+    let n: usize = args[0]
+        .parse()
+        .map_err(|_| anyhow!("not a buffer number: {}", &args[0]))?;
+    let ids: Vec<DocumentId> = cx.editor.documents.keys().copied().collect();
+    let id = match n {
+        0 => ids.last(),
+        n => ids.get(n - 1),
+    }
+    .copied()
+    .ok_or_else(|| anyhow!("no buffer {n}: {} open", ids.len()))?;
+    cx.editor.switch(id, Action::Replace);
+    Ok(())
+}
+
 fn write_impl(
     cx: &mut compositor::Context,
     path: Option<&str>,
@@ -3282,6 +3301,17 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         completer: CommandCompleter::none(),
         signature: Signature {
             positionals: (0, Some(0)),
+            ..Signature::DEFAULT
+        },
+    },
+    TypableCommand {
+        name: "buffer-goto",
+        aliases: &["bg"],
+        doc: "Goto the buffer at a position in the bufferline, counting from 1 (0 is the last one).",
+        fun: buffer_goto,
+        completer: CommandCompleter::none(),
+        signature: Signature {
+            positionals: (1, Some(1)),
             ..Signature::DEFAULT
         },
     },

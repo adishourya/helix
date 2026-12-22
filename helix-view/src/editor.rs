@@ -272,12 +272,32 @@ impl Default for GutterFoldConfig {
 pub struct GutterLineNumbersConfig {
     /// Minimum number of characters to use for line number gutter. Defaults to 3.
     pub min_width: usize,
+    /// How the cursor's line number is drawn. Defaults to `plain`.
+    pub current: CurrentLineNumber,
+    /// Colour the cursor's line number by mode (insert, select). Defaults to `false`.
+    pub mode_tint: bool,
 }
 
 impl Default for GutterLineNumbersConfig {
     fn default() -> Self {
-        Self { min_width: 3 }
+        Self {
+            min_width: 3,
+            current: CurrentLineNumber::Plain,
+            mode_tint: false,
+        }
     }
+}
+
+/// How the cursor's line number is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CurrentLineNumber {
+    /// In `ui.linenr.selected`, like the other numbers.
+    #[default]
+    Plain,
+    /// In a filled box: the colour of `ui.linenr.selected` behind the number, which takes the
+    /// editor's background.
+    Boxed,
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -488,11 +508,17 @@ pub struct Config {
     pub sticky_scroll: StickyScrollConfig,
     /// Draws the bufferline as tabs sharing its whole width. Defaults to `false`.
     pub bufferline_tabs: bool,
+    /// Puts each tab's number (as `:buffer-goto` counts) before its name, dimmed. Defaults to
+    /// `false`.
+    pub bufferline_tab_numbers: bool,
+    /// Shows how many lines a fold hides next to its `⋯`. Defaults to `false`.
+    pub fold_line_count: bool,
     /// The mark on folded lines in the `fold` gutter; overrides `gutters.fold.folded`.
     pub fold_marker: Option<Marker>,
-    /// The line-number gutter's mark for the empty line after the last line break. `~` by
-    /// default.
-    pub ghost_linenr_marker: Marker,
+    /// The line-number gutter's mark on rows without a line number: rows a line soft-wraps
+    /// onto, rows inserted by annotations (notebook output, code lenses, inline diagnostics) and
+    /// the empty line after the last line break. Unset: `~` on that last line, the others blank.
+    pub ghost_linenr_marker: Option<Marker>,
     /// A line between the bufferline and the views.
     pub separators: SeparatorsConfig,
     /// Actions shown above lines: language servers' code lenses and runnables.
@@ -1588,8 +1614,10 @@ impl Default for Config {
             sticky_scroll: StickyScrollConfig::default(),
             separators: SeparatorsConfig::default(),
             bufferline_tabs: false,
+            bufferline_tab_numbers: false,
+            fold_line_count: false,
             fold_marker: None,
-            ghost_linenr_marker: Marker("~".to_string()),
+            ghost_linenr_marker: None,
             code_lens: CodeLensConfig::default(),
             scrollbar: false,
             notebook: NotebookConfig::default(),
