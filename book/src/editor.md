@@ -650,15 +650,19 @@ There are currently no options for this section.
 
 #### `[editor.gutters.fold]` Section
 
-The `fold` gutter option shows `▼` next to lines that start a foldable code block
-and `▶` next to folded blocks. Clicking the indicator folds/unfolds the block.
+The `fold` gutter option shows `⌄` next to lines that start a foldable code block
+and `›` next to folded blocks. Clicking the indicator folds/unfolds the block.
 Foldable blocks are computed from the tree-sitter syntax tree, or from indentation
 for files without a grammar. Folds can also be toggled with `za` (see the
 [view mode keymap](./keymap.md#view-mode)), and `zf` folds the selected lines.
 Moving the cursor character- or line-wise skips over folded blocks, while anything else
 that places a cursor inside a fold (a search, a jump, `goto_line`, ...) opens that fold.
 
-The gutter is not shown by default. To enable it, add `fold` to the gutter layout,
+Without a `fold` gutter, the last `spacer` of the layout shows `›` on folded lines (and
+nothing on the others), so folds stay visible in a quiet gutter:
+`["diff", "line-numbers", "gutter-line", "spacer"]`.
+
+The `fold` gutter is not shown by default. To enable it, add `fold` to the gutter layout,
 for example in place of the spacer after the line numbers:
 
 ```toml
@@ -668,8 +672,8 @@ layout = ["diagnostics", "spacer", "line-numbers", "fold", "diff"]
 
 | Key        | Description                                   | Default |
 | ---        | ---                                           | ---     |
-| `foldable` | Symbol shown for lines that can be folded     | `"▼"`   |
-| `folded`   | Symbol shown for folded lines                 | `"▶"`   |
+| `foldable` | Symbol shown for lines that can be folded     | `"⌄"`   |
+| `folded`   | Symbol shown for folded lines (also in the spacer) | `"›"`   |
 
 The gutter is as wide as the widest symbol.
 

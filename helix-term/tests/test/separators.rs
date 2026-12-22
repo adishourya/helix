@@ -30,8 +30,17 @@ struct Screen {
 }
 
 async fn screen(config: helix_term::config::Config) -> anyhow::Result<Screen> {
-    let mut file = tempfile::Builder::new().suffix(".txt").tempfile()?;
-    file.write_all(b"first\nsecond\n")?;
+    screen_after(config, ".txt", "first\nsecond\n", None).await
+}
+
+async fn screen_after(
+    config: helix_term::config::Config,
+    suffix: &str,
+    contents: &str,
+    keys: Option<&str>,
+) -> anyhow::Result<Screen> {
+    let mut file = tempfile::Builder::new().suffix(suffix).tempfile()?;
+    file.write_all(contents.as_bytes())?;
     file.flush()?;
     let mut app = AppBuilder::new()
         .with_config(config)
@@ -40,7 +49,7 @@ async fn screen(config: helix_term::config::Config) -> anyhow::Result<Screen> {
     let result = std::cell::RefCell::new(None);
     test_key_sequence(
         &mut app,
-        None,
+        keys,
         Some(&|app| {
             let (view, doc) = current_ref!(app.editor);
             let inner = view.inner_area(doc);
@@ -115,5 +124,40 @@ async fn gutter_line_sits_where_the_layout_puts_it() -> anyhow::Result<()> {
     }
     assert_eq!(char_at(&s.lines[1], s.text_x - 1), Some(' '));
     assert_eq!(char_at(&s.lines[1], s.text_x), Some('f'));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_spacer_after_the_gutter_line_marks_folded_lines() -> anyhow::Result<()> {
+    let layout = vec![
+        GutterType::Diff,
+        GutterType::LineNumbers,
+        GutterType::GutterLine,
+        GutterType::Spacer,
+    ];
+    // Fold `fn a() {`: the line after it is then `z`.
+    let s = screen_after(
+        config(false, layout),
+        ".rs",
+        "fn a() {\n    x\n    y\n}\nfn z() {}\n",
+        Some("za"),
+    )
+    .await?;
+    assert_eq!(
+        char_at(&s.lines[1], s.text_x - 2),
+        Some('│'),
+        "{:?}",
+        s.lines[1]
+    );
+    assert_eq!(
+        char_at(&s.lines[1], s.text_x - 1),
+        Some('›'),
+        "{:?}",
+        s.lines[1]
+    );
+    assert!(s.lines[1][..].contains("fn a()"), "{:?}", s.lines[1]);
+    // The next line is the one after the fold, unmarked.
+    assert!(s.lines[2].contains("fn z()"), "{:?}", s.lines[2]);
+    assert_eq!(char_at(&s.lines[2], s.text_x - 1), Some(' '));
     Ok(())
 }

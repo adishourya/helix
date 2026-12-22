@@ -188,9 +188,9 @@ pub fn render(
         surface.clear_with(full_row, theme.get("ui.background"));
 
         let mut x = left;
-        for gutter_type in view.gutters() {
+        for (index, gutter_type) in view.gutters().iter().enumerate() {
             let width = gutter_type.width(view, doc);
-            let mut gutter = gutter_type.style(editor, doc, view, theme, false);
+            let mut gutter = gutter_type.style_at(index, editor, doc, view, theme, false);
             let mut marks = String::with_capacity(width);
             if let Some(mark_style) = gutter(line, false, true, &mut marks) {
                 surface.set_stringn(x, y, &marks, width, gutter_style.patch(mark_style));

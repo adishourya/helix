@@ -38,6 +38,28 @@ impl GutterType {
         }
     }
 
+    /// The gutter at `index` in the view's layout. Without a `fold` gutter, the last spacer
+    /// marks folded lines.
+    pub fn style_at<'doc>(
+        self,
+        index: usize,
+        editor: &'doc Editor,
+        doc: &'doc Document,
+        view: &View,
+        theme: &Theme,
+        is_focused: bool,
+    ) -> GutterFn<'doc> {
+        let layout = &view.gutters.layout;
+        let marks_folds = self == GutterType::Spacer
+            && !layout.contains(&GutterType::Fold)
+            && layout.iter().rposition(|g| *g == GutterType::Spacer) == Some(index);
+        if marks_folds {
+            fold_marker(doc, view, theme)
+        } else {
+            self.style(editor, doc, view, theme, is_focused)
+        }
+    }
+
     pub fn width(self, view: &View, doc: &Document) -> usize {
         match self {
             GutterType::Diagnostics => 1,
@@ -149,6 +171,32 @@ pub fn fold<'doc>(
             helix_core::fold::foldable_range(text, syntax, line, tab_width)?;
             pad(out, &foldable_symbol);
             Some(foldable_style)
+        },
+    )
+}
+
+/// The folded symbol (`›` by default) on folded lines, nothing on the others.
+fn fold_marker<'doc>(doc: &'doc Document, view: &View, theme: &Theme) -> GutterFn<'doc> {
+    let style = theme
+        .try_get("ui.gutter.fold.folded")
+        .unwrap_or_else(|| theme.get("ui.linenr.selected"));
+    let symbol = view.gutters.fold.folded.clone();
+    let text = doc.text().slice(..);
+    let folds = doc.folds(view.id);
+    Box::new(
+        move |line: usize, _selected: bool, first_visual_line: bool, out: &mut String| {
+            if !first_visual_line || folds.is_empty() {
+                return None;
+            }
+            let line_start = text.line_to_char(line);
+            let line_end = helix_core::line_ending::line_end_char_index(&text, line);
+            folds
+                .iter()
+                .any(|fold| line_start <= fold.start && fold.start <= line_end)
+                .then(|| {
+                    out.push_str(&symbol);
+                    style
+                })
         },
     )
 }
