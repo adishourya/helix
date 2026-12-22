@@ -161,3 +161,93 @@ async fn the_spacer_after_the_gutter_line_marks_folded_lines() -> anyhow::Result
     assert_eq!(char_at(&s.lines[2], s.text_x - 1), Some(' '));
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bufferline_info_on_the_right() -> anyhow::Result<()> {
+    use helix_view::editor::BufferlineInfo;
+    let mut config = config(false, PLAIN.to_vec());
+    config.editor.bufferline_info = vec![
+        BufferlineInfo::Search,
+        BufferlineInfo::Fps,
+        BufferlineInfo::Size,
+    ];
+    let s = screen(config).await?;
+    let bufferline = &s.lines[0];
+    // The file is "first\nsecond\n": 13 bytes.
+    assert!(bufferline.ends_with(" fps · 13 B"), "{bufferline:?}");
+    assert!(bufferline.contains(" search · "), "{bufferline:?}");
+    // The file's own tab is still there, on the left.
+    assert!(
+        bufferline.trim_start().starts_with(".tmp"),
+        "{bufferline:?}"
+    );
+    Ok(())
+}
+
+#[cfg(not(windows))]
+#[tokio::test(flavor = "multi_thread")]
+async fn clicking_search_runs_the_open_buffers_search() -> anyhow::Result<()> {
+    use helix_view::{editor::Action, editor::BufferlineInfo, input::parse_macro};
+    use termina::event::{Event, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind};
+    use tokio_stream::wrappers::UnboundedReceiverStream;
+
+    let mut first = tempfile::Builder::new().suffix(".txt").tempfile()?;
+    first.write_all(b"nothing here\n")?;
+    let mut second = tempfile::Builder::new().suffix(".txt").tempfile()?;
+    second.write_all(b"one\ntwo\nthe needle_word line\n")?;
+    let mut config = config(false, PLAIN.to_vec());
+    config.editor.bufferline_info = vec![BufferlineInfo::Search, BufferlineInfo::Size];
+    let mut app = AppBuilder::new()
+        .with_config(config)
+        .with_file(first.path(), None)
+        .build()?;
+    app.editor.open(second.path(), Action::Load)?;
+
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut events = UnboundedReceiverStream::new(rx);
+    let send_keys = |keys: &str| -> anyhow::Result<()> {
+        for key in parse_macro(keys)? {
+            tx.send(Ok(Event::Key(KeyEvent::from(key))))?;
+        }
+        Ok(())
+    };
+    // A first frame, to have the bufferline drawn.
+    send_keys("<esc>")?;
+    app.event_loop_until_idle(&mut events).await;
+    let bufferline: Vec<char> = screen_lines(&app)[0].chars().collect();
+    let column = bufferline
+        .windows(6)
+        .position(|w| w.iter().collect::<String>() == "search")
+        .expect("search in the bufferline") as u16;
+
+    for kind in [
+        MouseEventKind::Down(MouseButton::Left),
+        MouseEventKind::Up(MouseButton::Left),
+    ] {
+        tx.send(Ok(Event::Mouse(MouseEvent {
+            kind,
+            column: column + 2,
+            row: 0,
+            modifiers: Modifiers::NONE,
+        })))?;
+    }
+    app.event_loop_until_idle(&mut events).await;
+    // The second entry: open buffers. Then search for the word and go to it.
+    send_keys("<down><ret>")?;
+    app.event_loop_until_idle(&mut events).await;
+    send_keys("needle_word")?;
+    app.event_loop_until_idle(&mut events).await;
+    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+    app.event_loop_until_idle(&mut events).await;
+    send_keys("<ret>")?;
+    app.event_loop_until_idle(&mut events).await;
+
+    let (view, doc) = current_ref!(app.editor);
+    assert_eq!(
+        doc.path(),
+        Some(helix_stdx::path::canonicalize(second.path()).as_path())
+    );
+    let text = doc.text().slice(..);
+    assert_eq!(doc.selection(view.id).primary().cursor_line(text), 2);
+    Ok(())
+}

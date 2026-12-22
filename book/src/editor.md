@@ -486,6 +486,21 @@ need a terminal: set `terminal`.
 Lenses are asked for when a file opens, when a language server asks for it, and once typing
 pauses after an edit. Their style is `ui.virtual.code-lens`.
 
+### Bufferline info
+
+`bufferline-info` (in `[editor]`) lists what the right end of the bufferline shows, in order:
+
+| Item | Shows |
+| --- | --- |
+| `search` | `search`: click it for a menu of the searches: in the current buffer (`/`), in the open buffers (`global_search_buffers`, their text as it is, unsaved changes included) and in the project (`Space` `/`) |
+| `fps` | The frames helix drew in the last second. Helix draws only when something changes, so when it is idle the last busy rate stays, dimmed |
+| `size` | The size of the current buffer's text, unsaved changes included (`840 KB`, `1.2 MB`) |
+
+```toml
+[editor]
+bufferline-info = ["search", "fps", "size"]  # default []
+```
+
 ### `[editor.separators]` Section
 
 | Key | Description | Default |

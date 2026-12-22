@@ -1,4 +1,5 @@
 mod breadcrumbs;
+pub mod bufferline_info;
 mod completion;
 mod document;
 pub(crate) mod editor;

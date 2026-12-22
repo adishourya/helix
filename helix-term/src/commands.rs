@@ -390,6 +390,7 @@ impl MappableCommand {
         search_selection_detect_word_boundaries, "Use current selection as the search pattern, automatically wrapping with `\\b` on word boundaries",
         make_search_word_bounded, "Modify current search to make it word bounded",
         global_search, "Global search in workspace folder",
+        global_search_buffers, "Search in the open buffers",
         extend_line, "Select current line, if already selected, extend to another line based on the anchor",
         extend_line_below, "Select current line, if already selected, extend to next line",
         extend_line_above, "Select current line, if already selected, extend to previous line",
@@ -2626,6 +2627,16 @@ fn make_search_word_bounded(cx: &mut Context) {
 }
 
 fn global_search(cx: &mut Context) {
+    global_search_impl(cx, false);
+}
+
+fn global_search_buffers(cx: &mut Context) {
+    global_search_impl(cx, true);
+}
+
+/// Searches the workspace's files, or only the open buffers (their text as it is, unsaved
+/// changes included).
+fn global_search_impl(cx: &mut Context, only_buffers: bool) {
     #[derive(Debug)]
     struct FileResult<'a> {
         path: Cow<'a, Path>,
@@ -2646,6 +2657,7 @@ fn global_search(cx: &mut Context) {
     }
 
     struct GlobalSearchConfig {
+        only_buffers: bool,
         smart_case: bool,
         file_picker_config: helix_view::editor::FilePickerConfig,
         style: PathStyleConfig,
@@ -2653,6 +2665,7 @@ fn global_search(cx: &mut Context) {
 
     let config = cx.editor.config();
     let config = GlobalSearchConfig {
+        only_buffers,
         smart_case: config.search.smart_case,
         file_picker_config: config.file_picker.clone(),
         style: PathStyleConfig::new(&cx.editor.theme),
@@ -2701,6 +2714,37 @@ fn global_search(cx: &mut Context) {
                 return async { Err(anyhow::anyhow!("Failed to compile regex")) }.boxed();
             }
         };
+
+        if config.only_buffers {
+            let injector = injector.clone();
+            return async move {
+                let mut searcher = SearcherBuilder::new()
+                    .binary_detection(BinaryDetection::quit(b'\x00'))
+                    .multi_line(true)
+                    .build();
+                for (path, text) in &documents {
+                    let Some(path) = path else { continue };
+                    let mut stop = false;
+                    let sink = sinks::UTF8(|line_start, line_content| {
+                        let line_start = line_start as usize - 1;
+                        let line_end = line_start + line_content.lines().count() - 1;
+                        stop = injector
+                            .push(FileResult::new(path, line_start, line_end))
+                            .is_err();
+                        Ok(!stop)
+                    });
+                    let text = text.to_string();
+                    if let Err(err) = searcher.search_slice(&matcher, text.as_bytes(), sink) {
+                        log::error!("Buffer search error: {}, {}", path.display(), err);
+                    }
+                    if stop {
+                        break;
+                    }
+                }
+                Ok(())
+            }
+            .boxed();
+        }
 
         let dedup_symlinks = config.file_picker_config.deduplicate_links;
         let absolute_root = search_root

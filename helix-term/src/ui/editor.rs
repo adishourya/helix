@@ -53,6 +53,10 @@ pub struct EditorView {
     divider_drag: Option<helix_view::tree::Divider>,
     /// The word under the mouse that a hover popup is for (or pending for): view, char range.
     mouse_hover_word: Option<(ViewId, ops::Range<usize>)>,
+    /// The frames drawn lately, for the bufferline's fps.
+    frames: crate::ui::bufferline_info::FrameCounter,
+    /// Where the bufferline's `search` is: (row, columns).
+    bufferline_search: Option<(u16, ops::Range<u16>)>,
 }
 
 #[derive(Debug, Clone)]
@@ -79,6 +83,8 @@ impl EditorView {
             scrollbar_drag: None,
             divider_drag: None,
             mouse_hover_word: None,
+            frames: Default::default(),
+            bufferline_search: None,
         }
     }
 
@@ -1781,6 +1787,16 @@ impl EditorView {
         };
 
         match kind {
+            MouseEventKind::Down(MouseButton::Left)
+                if self
+                    .bufferline_search
+                    .as_ref()
+                    .is_some_and(|(y, columns)| *y == row && columns.contains(&column)) =>
+            {
+                return EventResult::Consumed(Some(Box::new(|compositor, _| {
+                    compositor.push(Box::new(crate::ui::bufferline_info::SearchMenu::new()));
+                })));
+            }
             MouseEventKind::Down(MouseButton::Left) => {
                 self.divider_drag = cxt.editor.tree.divider_at(column, row);
                 if self.divider_drag.is_some() {
@@ -2303,8 +2319,23 @@ impl Component for EditorView {
             cx.editor.request_frame();
         }
 
+        let fps = self.frames.frame(std::time::Instant::now());
+        self.bufferline_search = None;
         if use_bufferline {
-            Self::render_bufferline(cx.editor, area.with_height(1), surface);
+            let row = area.with_height(1);
+            Self::render_bufferline(cx.editor, row, surface);
+            let info = &config.bufferline_info;
+            if !info.is_empty() {
+                self.bufferline_search =
+                    crate::ui::bufferline_info::render(cx.editor, info, fps, row, surface)
+                        .map(|columns| (row.y, columns));
+                // Draw once more when the second is over, to show the rate as idle.
+                if fps.1 && info.contains(&helix_view::editor::BufferlineInfo::Fps) {
+                    cx.editor.request_redraw_at(
+                        tokio::time::Instant::now() + std::time::Duration::from_millis(1050),
+                    );
+                }
+            }
         }
         if bufferline_separator {
             // An underline along the whole bufferline row: a line that takes no row of its own.

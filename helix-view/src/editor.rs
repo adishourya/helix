@@ -111,6 +111,18 @@ impl Default for CodeLensConfig {
     }
 }
 
+/// What the right end of the bufferline shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BufferlineInfo {
+    /// `search`: click for the searches (buffer, open buffers, project).
+    Search,
+    /// The frames drawn in the last second.
+    Fps,
+    /// The size of the current buffer.
+    Size,
+}
+
 /// Lines drawn between parts of the editor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
@@ -454,6 +466,8 @@ pub struct Config {
     /// Pin the first lines of the functions, classes, ... enclosing the top of a view over its
     /// first rows.
     pub sticky_scroll: StickyScrollConfig,
+    /// What the right end of the bufferline shows, in order.
+    pub bufferline_info: Vec<BufferlineInfo>,
     /// A line between the bufferline and the views.
     pub separators: SeparatorsConfig,
     /// Actions shown above lines: language servers' code lenses and runnables.
@@ -1537,6 +1551,7 @@ impl Default for Config {
             breadcrumbs: false,
             sticky_scroll: StickyScrollConfig::default(),
             separators: SeparatorsConfig::default(),
+            bufferline_info: Vec::new(),
             code_lens: CodeLensConfig::default(),
             scrollbar: false,
             notebook: NotebookConfig::default(),
@@ -2048,6 +2063,13 @@ impl Editor {
         };
         for cell in notebook.cells_mut() {
             cell.status = crate::notebook::CellStatus::Idle;
+        }
+    }
+
+    /// Schedules a redraw at `deadline`, unless one is due sooner.
+    pub fn request_redraw_at(&mut self, deadline: Instant) {
+        if deadline < self.redraw_timer.deadline() {
+            self.redraw_timer.as_mut().reset(deadline);
         }
     }
 
