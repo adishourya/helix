@@ -789,6 +789,17 @@ impl Application {
                 kind: termina::event::KeyEventKind::Release,
                 ..
             }) => false,
+            // The terminal slides scrolls (7701): asked when claiming it, answered whenever
+            // it answers.
+            #[cfg(not(windows))]
+            termina::Event::Csi(csi::Csi::Mode(csi::Mode::ReportDecPrivateMode {
+                mode: csi::DecPrivateMode::Unspecified(7701),
+                setting: csi::DecModeSetting::Set | csi::DecModeSetting::Reset,
+            })) => {
+                log::debug!("the terminal follows scroll hints");
+                cx.editor.terminal_scroll_hints = true;
+                true
+            }
             #[cfg(not(windows))]
             termina::Event::Csi(csi::Csi::Mode(csi::Mode::ReportTheme(mode))) => {
                 let config = self.config.load();
@@ -1359,11 +1370,16 @@ impl Application {
         use termina::{escape::csi, Terminal as _};
         let reader = self.terminal.backend().terminal().event_reader();
         termina::EventStream::new(reader, |event| {
-            // Accept either non-escape sequences or theme mode updates.
+            // Accept either non-escape sequences, theme mode updates or the terminal's answer
+            // about scroll hints (see `handle_terminal_events`).
             !event.is_escape()
                 || matches!(
                     event,
                     termina::Event::Csi(csi::Csi::Mode(csi::Mode::ReportTheme(_)))
+                        | termina::Event::Csi(csi::Csi::Mode(csi::Mode::ReportDecPrivateMode {
+                            mode: csi::DecPrivateMode::Unspecified(7701),
+                            setting: csi::DecModeSetting::Set | csi::DecModeSetting::Reset,
+                        }))
                 )
         })
     }

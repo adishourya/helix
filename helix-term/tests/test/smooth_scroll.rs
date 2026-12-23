@@ -139,3 +139,29 @@ async fn a_terminal_that_slides_gets_told_what_scrolled() -> anyhow::Result<()> 
     assert!((130..=150).contains(&millis), "{millis}");
     Ok(())
 }
+
+/// Behind a multiplexer the terminal's own answer about scroll hints comes after the device
+/// attributes, once helix runs: it still turns them on.
+#[cfg(not(windows))]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_answer_turns_scroll_hints_on() -> anyhow::Result<()> {
+    use termina::escape::csi;
+    use termina::event::Event;
+    use tokio_stream::wrappers::UnboundedReceiverStream;
+
+    let file = temp_file_with_contents("line\n".repeat(500))?;
+    let mut app = app(&file, SmoothScroll::default())?;
+    assert!(!app.editor.terminal_scroll_hints);
+
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    tx.send(Ok(Event::Csi(csi::Csi::Mode(
+        csi::Mode::ReportDecPrivateMode {
+            mode: csi::DecPrivateMode::Unspecified(7701),
+            setting: csi::DecModeSetting::Reset,
+        },
+    ))))?;
+    app.event_loop_until_idle(&mut UnboundedReceiverStream::new(rx))
+        .await;
+    assert!(app.editor.terminal_scroll_hints);
+    Ok(())
+}
