@@ -76,7 +76,10 @@ fn run_lsp_lens(editor: &mut Editor, server: LanguageServerId, lens: lsp::CodeLe
                 None => editor.set_error("Can't run this runnable"),
             }
         }
-        "rust-analyzer.showReferences" | "editor.action.showReferences" => {
+        // A reference count: (document, position, locations), from rust-analyzer and pyrefly.
+        "rust-analyzer.showReferences"
+        | "editor.action.showReferences"
+        | "pyrefly.showReferences" => {
             let locations: Vec<lsp::Location> = arguments
                 .get(2)
                 .and_then(|locations| serde_json::from_value(locations.clone()).ok())
