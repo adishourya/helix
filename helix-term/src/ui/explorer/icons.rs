@@ -1,20 +1,21 @@
 //! Nerd Font icons for the explorer, with their usual colors: by file name, then by extension.
+//! Only glyphs below U+F0000 (in every Nerd Font, v2 and v3 alike).
 
 /// An icon and its color (`0xRRGGBB`).
 pub type Icon = (&'static str, u32);
 
-const FOLDER: Icon = ("\u{f024b}", 0x7aa2f7);
-const FOLDER_OPEN: Icon = ("\u{f0770}", 0x7aa2f7);
-const FILE: Icon = ("\u{f0214}", 0x9aa0a6);
+const FOLDER: Icon = ("\u{f07b}", 0x7aa2f7);
+const FOLDER_OPEN: Icon = ("\u{f07c}", 0x7aa2f7);
+const FILE: Icon = ("\u{f15b}", 0x9aa0a6);
 
 /// Whole file names.
 const NAMES: &[(&str, Icon)] = &[
     ("Cargo.toml", ("\u{e7a8}", 0xdea584)),
     ("Cargo.lock", ("\u{e7a8}", 0x8c7b6b)),
     ("Makefile", ("\u{e779}", 0x6d8086)),
-    ("Dockerfile", ("\u{f0868}", 0x458ee6)),
-    ("LICENSE", ("\u{f0219}", 0xd0bf41)),
-    ("README.md", ("\u{f00ba}", 0x42a5f5)),
+    ("Dockerfile", ("\u{e7b0}", 0x458ee6)),
+    ("LICENSE", ("\u{f15c}", 0xd0bf41)),
+    ("README.md", ("\u{f48a}", 0x42a5f5)),
     ("package.json", ("\u{e71e}", 0xe8274b)),
     ("pyproject.toml", ("\u{e606}", 0xffbc03)),
     ("uv.lock", ("\u{e606}", 0x8c7b6b)),
@@ -60,12 +61,12 @@ const EXTENSIONS: &[(&str, Icon)] = &[
     ("yml", ("\u{e6a8}", 0x6d8086)),
     ("json", ("\u{e60b}", 0xcbcb41)),
     ("jsonc", ("\u{e60b}", 0xcbcb41)),
-    ("xml", ("\u{f05c0}", 0xe37933)),
+    ("xml", ("\u{f121}", 0xe37933)),
     ("html", ("\u{e736}", 0xe44d26)),
     ("css", ("\u{e749}", 0x42a5f5)),
     ("scss", ("\u{e603}", 0xf55385)),
     ("md", ("\u{e73e}", 0xdddddd)),
-    ("txt", ("\u{f0219}", 0x89e051)),
+    ("txt", ("\u{f15c}", 0x89e051)),
     ("csv", ("\u{e64a}", 0x89e051)),
     ("sql", ("\u{e706}", 0xdad8d8)),
     ("lock", ("\u{f023}", 0xbbbbbb)),
@@ -73,17 +74,17 @@ const EXTENSIONS: &[(&str, Icon)] = &[
     ("jpg", ("\u{f1c5}", 0xa074c4)),
     ("jpeg", ("\u{f1c5}", 0xa074c4)),
     ("gif", ("\u{f1c5}", 0xa074c4)),
-    ("svg", ("\u{f0721}", 0xffb13b)),
+    ("svg", ("\u{f1c5}", 0xffb13b)),
     ("pdf", ("\u{f1c1}", 0xb30b00)),
     ("zip", ("\u{f410}", 0xeca517)),
     ("gz", ("\u{f410}", 0xeca517)),
     ("tar", ("\u{f410}", 0xeca517)),
     ("tex", ("\u{e69b}", 0x3d6117)),
-    ("scm", ("\u{f0627}", 0xeeeeee)),
-    ("plm", ("\u{f0219}", 0x2ec4b6)),
+    ("scm", ("\u{f121}", 0xeeeeee)),
+    ("plm", ("\u{f15c}", 0x2ec4b6)),
     ("vim", ("\u{e62b}", 0x019833)),
     ("diff", ("\u{f440}", 0x41535b)),
-    ("log", ("\u{f0331}", 0xdddddd)),
+    ("log", ("\u{f15c}", 0xdddddd)),
 ];
 
 /// The icon of a file or folder named `name`.

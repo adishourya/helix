@@ -64,6 +64,18 @@ fn branch(editor: &Editor, tree: &Tree) -> Option<String> {
         .map(|name| name.load().to_string())
 }
 
+/// `style`'s text halfway to its background (dim, when they aren't RGB colors).
+fn fade(style: Style) -> Style {
+    use helix_view::graphics::Color;
+    match (style.fg, style.bg) {
+        (Some(Color::Rgb(r, g, b)), Some(Color::Rgb(br, bg, bb))) => {
+            let mix = |c: u8, base: u8| ((u16::from(c) + u16::from(base)) / 2) as u8;
+            style.fg(Color::Rgb(mix(r, br), mix(g, bg), mix(b, bb)))
+        }
+        _ => style.add_modifier(Modifier::DIM),
+    }
+}
+
 /// The sidebar's width in a screen `total` columns wide: as configured, at most half.
 pub fn width(editor: &Editor, total: u16) -> u16 {
     editor.config().explorer.width.min(total / 2)
@@ -658,8 +670,17 @@ impl Explorer {
             return;
         }
         let text = background.patch(theme.get("ui.text"));
-        let dim = text.add_modifier(Modifier::DIM);
-        let guide = frame::rule_style(theme, background);
+        // Faded by color: terminals don't all draw the dim attribute.
+        // Without a background, so the selected and current rows' backgrounds show through.
+        let faded = Style {
+            bg: None,
+            ..fade(text)
+        };
+        let dim = faded;
+        let guide = Style {
+            bg: None,
+            ..frame::rule_style(theme, background)
+        };
         let accent = frame::accent_color(theme);
         let nerd = config.explorer.icons;
         let inner = Rect::new(
@@ -790,10 +811,10 @@ impl Explorer {
                 let icon = icons::icon(&row.entry.name, row.entry.is_dir, row.expanded);
                 let mut style = Style::default().fg(icons::color(icon));
                 if row.entry.ignored {
-                    style = style.add_modifier(Modifier::DIM);
+                    style = faded;
                 }
                 x = surface.set_stringn(x, y, icon.0, room(x), style).0;
-                x = surface.set_stringn(x, y, " ", room(x), text).0;
+                x += 1;
             }
             let status = statuses.as_ref().and_then(|statuses| {
                 if row.entry.is_dir {
@@ -807,7 +828,7 @@ impl Explorer {
                 name_style = name_style.fg(color);
             }
             if row.entry.ignored {
-                name_style = name_style.add_modifier(Modifier::DIM);
+                name_style = faded;
             }
             if is_current {
                 name_style = name_style.add_modifier(Modifier::BOLD);
