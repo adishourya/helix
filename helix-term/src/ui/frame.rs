@@ -186,8 +186,8 @@ pub fn step(color: Color, amount: f32) -> Color {
 }
 
 /// Draws a card (with `editor.fancy`): `area` filled with `style`, its top and bottom rows
-/// drawn as half blocks so the card has half a row of padding above and below and its corners
-/// are cut off, which softens it. Returns the area inside the padding (one cell on each side).
+/// drawn as half blocks so the card has half a row of padding above and below, edge to edge:
+/// one rectangle. Returns the area inside the padding (one cell on each side).
 ///
 /// With `shadow`, the lower half of the bottom row and the column to the right are darkened, so
 /// the card seems to float. Must be drawn after what is under it.
@@ -210,29 +210,9 @@ pub fn card(surface: &mut Surface, area: Rect, style: Style, theme: &Theme, shad
     let (top, bottom) = (area.top(), area.bottom() - 1);
     for x in area.left()..area.right() {
         let first = x == area.left();
-        let last = x == area.right() - 1;
-        for (y, symbol) in [
-            (
-                top,
-                if first {
-                    "▗"
-                } else if last {
-                    "▖"
-                } else {
-                    "▄"
-                },
-            ),
-            (
-                bottom,
-                if first {
-                    "▝"
-                } else if last {
-                    "▘"
-                } else {
-                    "▀"
-                },
-            ),
-        ] {
+        // Square corners: quarter blocks there would narrow the edge rows by half a cell on
+        // each side, which reads as a second, narrower box over the card.
+        for (y, symbol) in [(top, "▄"), (bottom, "▀")] {
             let cell = &mut surface[(x, y)];
             let mut bg = under_bg(cell);
             if shadow && y == bottom && !first {
@@ -387,11 +367,14 @@ mod test {
             true,
         );
         assert_eq!(Rect::new(2, 2, 4, 2), inner);
-        assert_eq!("▗", surface[(1, 1)].symbol.as_str());
+        // the edge rows span the card's whole width, corners included
+        assert_eq!("▄", surface[(1, 1)].symbol.as_str());
+        assert_eq!("▄", surface[(6, 1)].symbol.as_str());
+        assert_eq!("▀", surface[(1, 4)].symbol.as_str());
         assert_eq!("▄", surface[(3, 1)].symbol.as_str());
         assert_eq!(card_bg, surface[(3, 1)].fg);
         assert_eq!(under, surface[(3, 1)].bg);
-        assert_eq!("▘", surface[(6, 4)].symbol.as_str());
+        assert_eq!("▀", surface[(6, 4)].symbol.as_str());
         assert_eq!(card_bg, surface[(1, 2)].bg);
         // the shadow: the lower half of the bottom row and the column to the right
         assert_eq!(Color::Rgb(6, 6, 6), surface[(3, 4)].bg);

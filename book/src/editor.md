@@ -99,7 +99,7 @@ characters exactly (ghostty, kitty, dinoterm and most modern ones):
 
 - Popups, menus, completion and its docs, and pickers are borderless cards: a panel a step
   lighter than the editor (darker in a light theme), with half a row of padding above and below
-  drawn with half blocks, cut corners and a soft shadow (see [`editor.popup`](#editorpopup-section)).
+  drawn with half blocks, and a soft shadow (see [`editor.popup`](#editorpopup-section)).
 - Every prompt (`:`, search, rename, pipe and the rest) opens in a palette at the top center: the
   input on top, the completions in a column below it, each command with what it does, and the
   doc of the command being typed at the bottom. The statusline stays in view.
