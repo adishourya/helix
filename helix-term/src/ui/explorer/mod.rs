@@ -833,6 +833,11 @@ impl Explorer {
             if is_current {
                 name_style = name_style.add_modifier(Modifier::BOLD);
             }
+            // On the selection, its own text color: a git color on it can be unreadable.
+            let on_selection = focused && i == self.selected && selected_style.fg.is_some();
+            if on_selection {
+                name_style.fg = selected_style.fg;
+            }
             // The status at the right edge: a letter for files, a dot for folders.
             let mark = status.map(|status| {
                 if row.entry.is_dir {
@@ -849,6 +854,9 @@ impl Explorer {
                 let mut style = Style::default();
                 if let Some(color) = theme.get(status.scope()).fg {
                     style = style.fg(color);
+                }
+                if on_selection {
+                    style.fg = selected_style.fg;
                 }
                 surface.set_string(inner.right() - mark.width() as u16, y, mark, style);
             }
