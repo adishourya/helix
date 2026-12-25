@@ -652,6 +652,7 @@ impl MappableCommand {
         record_macro, "Record macro",
         replay_macro, "Replay macro",
         command_palette, "Open command palette",
+        quick_palette, "Open the short command palette: code, git, notebook, folds, files",
         goto_word, "Jump to a two-character label",
         extend_to_word, "Extend to a two-character label",
         goto_next_tabstop, "Goto next snippet placeholder",
@@ -3691,6 +3692,16 @@ fn changed_file_picker(cx: &mut Context) {
 }
 
 pub fn command_palette(cx: &mut Context) {
+    open_palette(cx, false)
+}
+
+fn quick_palette(cx: &mut Context) {
+    open_palette(cx, true)
+}
+
+/// The command palette: every command worth looking up (`space ?`), or the short list
+/// (`lean`, on `=`).
+fn open_palette(cx: &mut Context, lean: bool) {
     let register = cx.register;
     let count = cx.count;
 
@@ -3709,7 +3720,11 @@ pub fn command_palette(cx: &mut Context) {
                         doc: cmd.doc.to_owned(),
                     }),
             );
-            let items = palette::items(commands);
+            let items = if lean {
+                palette::lean_items(commands)
+            } else {
+                palette::items(commands)
+            };
             let theme = &cx.editor.theme;
             let data = palette::Data {
                 keymap,

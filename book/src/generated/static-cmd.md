@@ -232,7 +232,7 @@
 | `paste_primary_clipboard_before` | Paste primary clipboard before selections |  |
 | `indent` | Indent selection | normal: `` <gt> ``, select: `` <gt> `` |
 | `unindent` | Unindent selection | normal: `` <lt> ``, select: `` <lt> `` |
-| `format_selections` | Format selection | normal: `` = ``, select: `` = `` |
+| `format_selections` | Format selection |  |
 | `join_selections` | Join lines inside selection | normal: `` J ``, select: `` J `` |
 | `join_selections_space` | Join lines inside selection and select spaces | normal: `` <A-J> ``, select: `` <A-J> `` |
 | `keep_selections` | Keep selections matching regex | normal: `` K ``, select: `` K `` |
@@ -341,6 +341,7 @@
 | `record_macro` | Record macro | normal: `` Q ``, select: `` Q `` |
 | `replay_macro` | Replay macro | normal: `` q ``, select: `` q `` |
 | `command_palette` | Open command palette | normal: `` <space>? ``, select: `` <space>? `` |
+| `quick_palette` | Open the short command palette: code, git, notebook, folds, files | normal: `` = ``, select: `` = `` |
 | `goto_word` | Jump to a two-character label | normal: `` gw `` |
 | `extend_to_word` | Extend to a two-character label | select: `` gw `` |
 | `goto_next_tabstop` | Goto next snippet placeholder |  |

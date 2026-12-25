@@ -91,7 +91,7 @@ Normal mode is the default mode when you launch helix. You can return to it from
 | `"` `<reg>` | Select a register to yank to or paste from                           | `select_register`         |
 | `>`         | Indent selection                                                     | `indent`                  |
 | `<`         | Unindent selection                                                   | `unindent`                |
-| `=`         | Format selection (**LSP**)                                           | `format_selections`       |
+| `=`         | The short command palette: code, git, notebook, folds, files. (`format_selections` has no default key: `:format` formats the file) | `quick_palette` |
 | `d`         | Delete selection                                                     | `delete_selection`        |
 | `Alt-d`     | Delete selection, without yanking                                    | `delete_selection_noyank` |
 | `c`         | Change selection (delete and enter insert mode)                      | `change_selection`        |
@@ -339,7 +339,7 @@ This layer is a kludge of mappings, mostly pickers.
 | `R`     | Replace selections by clipboard contents                                | `replace_selections_with_clipboard`        |
 | `/`     | Global search in workspace folder                                       | `global_search`                            |
 | `x`     | [Search & replace](#search--replace) in workspace folder                | `global_replace`                           |
-| `?`     | Open command palette                                                    | `command_palette`                          |
+| `?`     | The command palette: every command worth looking up, in groups; type any words of a group, name or description (`git stage`) | `command_palette` |
 | `B`     | Show blame for the current line                                         | `blame_line`                             |
 | `l`     | Run the [code lens](./editor.md#editorcode-lens-section) of the line (▶ Run, tests, references) | `code_lens` |
 

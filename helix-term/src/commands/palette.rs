@@ -32,6 +32,54 @@ pub const GROUPS: &[&str] = &[
     "Other",
 ];
 
+/// The short palette (`=`): the commands worth looking up and nothing they repeat, in the
+/// order it lists them. No writing, buffers, search, selections, edits or the clipboard: those
+/// are keys you know. The explorer stands for its pickers, inline diff for `preview_hunk`.
+pub const LEAN: &[&str] = &[
+    // Code
+    "peek_definition",
+    "hover",
+    "rename_symbol",
+    "code_action",
+    "code_lens",
+    "goto_reference",
+    "goto_implementation",
+    "goto_type_definition",
+    "lsp_or_syntax_symbol_picker",
+    "lsp_or_syntax_workspace_symbol_picker",
+    "goto_next_problem",
+    "goto_prev_problem",
+    "diagnostics_picker",
+    "workspace_diagnostics_picker",
+    "lsp-restart",
+    // Git
+    "toggle_inline_diff",
+    "stage_hunk",
+    "unstage_hunk",
+    "revert_hunk",
+    "blame_line",
+    "changed_file_picker",
+    // Notebook
+    "notebook_run_cell",
+    "notebook_run_all",
+    "notebook_run_above",
+    "notebook_interrupt",
+    "notebook_restart",
+    "notebook_clear_outputs",
+    "toggle_cell_outputs",
+    "kernel-shutdown",
+    // Folds
+    "toggle_fold",
+    "fold_all",
+    "unfold_all",
+    // Files
+    "toggle_explorer",
+    "file_picker",
+    "global_search",
+    "global_replace",
+    "jumplist_picker",
+];
+
 /// Commands that are keys you press, not things you look up.
 const LEFT_OUT: &[&str] = &[
     "no_op",
@@ -74,6 +122,7 @@ const LEFT_OUT: &[&str] = &[
     "exit_select_mode",
     "command_mode",
     "command_palette",
+    "quick_palette",
     "smart_tab",
     "insert_tab",
     "insert_newline",
@@ -318,6 +367,18 @@ pub fn items(commands: impl Iterator<Item = MappableCommand>) -> Vec<Item> {
     items
 }
 
+/// The short palette's commands, in [`LEAN`]'s order.
+pub fn lean_items(commands: impl Iterator<Item = MappableCommand>) -> Vec<Item> {
+    let mut items: Vec<(usize, Item)> = commands
+        .filter_map(|command| {
+            let index = LEAN.iter().position(|name| *name == command.name())?;
+            Some((index, Item::new(command)))
+        })
+        .collect();
+    items.sort_by_key(|(index, _)| *index);
+    items.into_iter().map(|(_, item)| item).collect()
+}
+
 #[cfg(test)]
 mod test {
     use super::*;
@@ -362,6 +423,8 @@ mod test {
             ("dap_launch", "Debug"),
             ("shell_pipe", "Shell"),
             ("quit-all", "Editor"),
+            ("jumplist_picker", "Go to"),
+            ("kernel-shutdown", "Notebook"),
             ("config-open", "Editor"),
         ] {
             assert_eq!(expected, group(name), "{name}");
@@ -385,6 +448,24 @@ mod test {
             "write",
         ] {
             assert!(listed(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_short_palette_names_real_commands_once() {
+        let names: Vec<String> = MappableCommand::STATIC_COMMAND_LIST
+            .iter()
+            .map(|command| command.name().to_string())
+            .chain(
+                super::super::typed::TYPABLE_COMMAND_LIST
+                    .iter()
+                    .map(|command| command.name.to_string()),
+            )
+            .collect();
+        for (i, name) in LEAN.iter().enumerate() {
+            assert!(names.iter().any(|n| n == name), "no command {name}");
+            assert!(!LEAN[..i].contains(name), "{name} twice");
+            assert_ne!("Other", group(name), "{name}");
         }
     }
 

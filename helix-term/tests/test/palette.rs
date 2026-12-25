@@ -98,3 +98,41 @@ async fn a_command_that_needs_arguments_opens_the_command_line() -> anyhow::Resu
     )
     .await
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn equals_opens_the_short_palette() -> anyhow::Result<()> {
+    let mut app = helpers::AppBuilder::new()
+        .with_config(test_config())
+        .build()?;
+    test_key_sequence(
+        &mut app,
+        Some("="),
+        Some(&|app| {
+            let lines = screen_lines(app);
+            let has = |text: &str| lines.iter().any(|l| l.contains(text));
+            assert!(has(" 37/37 "), "{lines:#?}");
+            for listed in ["stage_hunk", "toggle_explorer", "peek_definition"] {
+                assert!(has(listed), "{listed}: {lines:#?}");
+            }
+            for left_out in ["preview_hunk", "file_explorer", ":write", "buffer_picker"] {
+                assert!(!has(left_out), "{left_out}: {lines:#?}");
+            }
+        }),
+        false,
+    )
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_runs_from_the_short_palette() -> anyhow::Result<()> {
+    let mut app = helpers::AppBuilder::new()
+        .with_config(test_config())
+        .build()?;
+    test_key_sequence(
+        &mut app,
+        Some("=inline<ret>"),
+        Some(&|app| assert!(app.editor.config().inline_diff)),
+        false,
+    )
+    .await
+}
