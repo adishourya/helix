@@ -964,6 +964,19 @@ where
     P: Fn(&Client, lsp::Position, lsp::TextDocumentIdentifier) -> Option<F>,
     F: Future<Output = helix_lsp::Result<Option<lsp::GotoDefinitionResponse>>> + 'static + Send,
 {
+    goto_locations_then(cx, feature, request_provider, goto_impl)
+}
+
+/// Asks the language servers for locations, then hands them to `then` (when there are any).
+fn goto_locations_then<P, F>(
+    cx: &mut Context,
+    feature: LanguageServerFeature,
+    request_provider: P,
+    then: fn(&mut Editor, &mut Compositor, Vec<Location>),
+) where
+    P: Fn(&Client, lsp::Position, lsp::TextDocumentIdentifier) -> Option<F>,
+    F: Future<Output = helix_lsp::Result<Option<lsp::GotoDefinitionResponse>>> + 'static + Send,
+{
     let (view, doc) = current_ref!(cx.editor);
     let mut futures: FuturesUnordered<_> = doc
         .language_servers_with_feature(feature)
@@ -1018,11 +1031,40 @@ where
                     _ => "No location found.",
                 });
             } else {
-                goto_impl(editor, compositor, locations);
+                then(editor, compositor, locations);
             }
         };
         Ok(Callback::EditorCompositor(Box::new(call)))
     });
+}
+
+/// The definition's code in a card (see [`ui::peek::Peek`]); Enter goes there.
+pub fn peek_definition(cx: &mut Context) {
+    goto_locations_then(
+        cx,
+        LanguageServerFeature::GotoDefinition,
+        |ls, pos, doc_id| ls.goto_definition(doc_id, pos, None),
+        |editor, compositor, locations| {
+            use ui::peek::{Peek, PeekItem};
+            let items: Vec<PeekItem> = locations
+                .iter()
+                .filter_map(|location| {
+                    Some(PeekItem {
+                        path: location.uri.as_path()?.to_path_buf(),
+                        line: location.range.start.line as usize,
+                    })
+                })
+                .collect();
+            if items.is_empty() {
+                editor.set_error("The definition isn't in a file.");
+                return;
+            }
+            let peek = Peek::new(editor, items, move |editor, index| {
+                jump_to_location(editor, &locations[index], Action::Replace)
+            });
+            compositor.replace_or_push(Peek::ID, Popup::new(Peek::ID, peek));
+        },
+    );
 }
 
 pub fn goto_declaration(cx: &mut Context) {

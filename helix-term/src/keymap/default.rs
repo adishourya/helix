@@ -45,6 +45,7 @@ pub fn default() -> HashMap<Mode, KeyTrie> {
             "l" => goto_line_end,
             "s" => goto_first_nonwhitespace,
             "d" => goto_definition,
+            "P" => peek_definition,
             "D" => goto_declaration,
             "y" => goto_type_definition,
             "r" => goto_reference,
