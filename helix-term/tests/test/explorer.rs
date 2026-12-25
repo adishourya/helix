@@ -242,3 +242,26 @@ async fn quitting_the_last_view_quits_helix() -> anyhow::Result<()> {
     let mut app = app(dir.path(), ExplorerPosition::Left)?;
     test_key_sequence(&mut app, Some("<space>e<esc>:q<ret>"), None, true).await
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn it_shows_the_first_files_folder() -> anyhow::Result<()> {
+    let dir = project();
+    let mut config = test_config();
+    config.editor.explorer.git = false;
+    // no root given: the folder of the file helix opened, not the working directory
+    let mut app = AppBuilder::new()
+        .with_config(config)
+        .with_file(dir.path().join("src/cart.rs"), None)
+        .build()?;
+    test_key_sequence(
+        &mut app,
+        Some("<space>e"),
+        Some(&|app| {
+            let lines = screen_lines(app);
+            assert!(lines[0].contains("SRC"), "{lines:#?}");
+            assert!(lines[1].contains("cart.rs"), "{lines:#?}");
+        }),
+        false,
+    )
+    .await
+}

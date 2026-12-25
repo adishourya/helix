@@ -45,6 +45,16 @@ pub struct Explorer {
     branch: Option<String>,
 }
 
+/// The folder of the first file helix opened (the one on the command line), if any.
+fn first_file_dir(editor: &Editor) -> Option<PathBuf> {
+    editor
+        .documents()
+        .filter_map(|doc| Some((doc.id(), doc.path()?)))
+        .min_by_key(|(id, _)| *id)
+        .and_then(|(_, path)| path.parent())
+        .map(Path::to_path_buf)
+}
+
 /// The git branch the root is on: asked of a file in it, which git wants.
 fn branch(editor: &Editor, tree: &Tree) -> Option<String> {
     let file = tree
@@ -208,6 +218,7 @@ impl Explorer {
             .explorer
             .root
             .clone()
+            .or_else(|| first_file_dir(editor))
             .unwrap_or_else(helix_stdx::env::current_working_dir);
         let config = editor.config();
         let git = config
@@ -664,11 +675,25 @@ impl Explorer {
         let focused = editor.explorer.focused;
         let background = theme
             .try_get_exact("ui.sidebar")
-            .unwrap_or_else(|| frame::card_style(theme, theme.get("ui.popup")));
+            .unwrap_or_else(|| theme.get("ui.background"));
         surface.clear_with(area, background);
         if area.height < 2 || area.width < 4 {
             return;
         }
+        // A line between it and the views, as between splits.
+        let edge = match config.explorer.position {
+            ExplorerPosition::Left => area.right() - 1,
+            ExplorerPosition::Right => area.x,
+        };
+        let line_style = background.patch(theme.get("ui.window"));
+        for y in area.top()..area.bottom() {
+            surface.set_stringn(edge, y, "│", 1, line_style);
+        }
+        let area = match config.explorer.position {
+            ExplorerPosition::Left => area.clip_right(1),
+            ExplorerPosition::Right => area.clip_left(1),
+        };
+        self.area = area;
         let text = background.patch(theme.get("ui.text"));
         // Faded by color: terminals don't all draw the dim attribute.
         // Without a background, so the selected and current rows' backgrounds show through.
@@ -823,7 +848,8 @@ impl Explorer {
                     statuses.file(&row.entry.path)
                 }
             });
-            let mut name_style = Style::default();
+            // The theme's text color, not the terminal's own.
+            let mut name_style = Style { bg: None, ..text };
             if let Some(color) = status.and_then(|status| theme.get(status.scope()).fg) {
                 name_style = name_style.fg(color);
             }

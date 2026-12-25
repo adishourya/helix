@@ -340,7 +340,8 @@ Note that the ignore files consulted by the file explorer when `ignore` is set t
 ### `[editor.explorer]` Section
 
 The file explorer sidebar, opened with `space e` (the file explorer picker is on `space E`).
-It sits beside the views, on the left or the right, and isn't a split or a buffer: it never
+It shows the folder of the first file helix opened (the working directory if there was none),
+and sits beside the views, on the left or the right, and isn't a split or a buffer: it never
 shows in the bufferline, there's only ever one, and it goes when the last view closes.
 
 ```toml
