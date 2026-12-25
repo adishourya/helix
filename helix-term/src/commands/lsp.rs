@@ -1170,6 +1170,36 @@ pub fn hover(cx: &mut Context) {
         let hovers = collect_hovers(requests).await;
 
         let call = move |editor: &mut Editor, compositor: &mut Compositor| {
+            let mut hovers = hovers;
+            // With `fancy`: the diagnostics under the cursor first, then a rule, then the docs.
+            if let Some(diagnostics) = ui::diagnostic_card::hover_markdown(editor) {
+                if hovers.is_empty() {
+                    hovers.push((
+                        String::new(),
+                        lsp::Hover {
+                            contents: lsp::HoverContents::Scalar(lsp::MarkedString::String(
+                                String::new(),
+                            )),
+                            range: None,
+                        },
+                    ));
+                }
+                for (_, hover) in &mut hovers {
+                    let docs = ui::lsp::hover::hover_contents_to_string(std::mem::replace(
+                        &mut hover.contents,
+                        lsp::HoverContents::Scalar(lsp::MarkedString::String(String::new())),
+                    ));
+                    let value = if docs.trim().is_empty() {
+                        diagnostics.clone()
+                    } else {
+                        format!("{diagnostics}\n\n---\n\n{docs}")
+                    };
+                    hover.contents = lsp::HoverContents::Markup(lsp::MarkupContent {
+                        kind: lsp::MarkupKind::Markdown,
+                        value,
+                    });
+                }
+            }
             if hovers.is_empty() {
                 editor.set_status("No hover results available.");
                 return;

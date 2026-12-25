@@ -269,9 +269,11 @@ impl EditorView {
         let config = doc.config.load();
         if config.enable_diagnostics && config.enable_diagnostics_messages {
             let width = view.inner_width(doc);
+            // With `fancy`, the cursor's line has a card instead of rows (ui::diagnostic_card).
             let enable_cursor_line = view
                 .diagnostics_handler
-                .show_cursorline_diagnostics(doc, view.id);
+                .show_cursorline_diagnostics(doc, view.id)
+                && !config.fancy;
             let inline_diagnostic_config =
                 config.inline_diagnostics.prepare(width, enable_cursor_line);
             decorations.add_decoration(InlineDiagnostics::new(
@@ -2520,6 +2522,7 @@ impl Component for EditorView {
             let doc = cx.editor.document(view.doc).unwrap();
             self.render_view(cx.editor, doc, view, area, surface, is_focused);
         }
+        super::diagnostic_card::render(cx.editor, surface);
 
         if config.auto_info {
             if let Some(mut info) = cx.editor.autoinfo.take() {

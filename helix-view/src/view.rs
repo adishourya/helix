@@ -715,9 +715,11 @@ impl View {
         }
 
         let width = self.inner_width(doc);
+        // With `fancy`, the cursor's line has a card instead of rows.
         let enable_cursor_line = self
             .diagnostics_handler
-            .show_cursorline_diagnostics(doc, self.id);
+            .show_cursorline_diagnostics(doc, self.id)
+            && !config.fancy;
         let config = config.inline_diagnostics.prepare(width, enable_cursor_line);
         if !config.disabled() {
             let cursor = doc

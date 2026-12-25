@@ -462,6 +462,8 @@ impl MappableCommand {
         extend_to_last_line, "Extend to last line",
         goto_first_diag, "Goto first diagnostic",
         goto_last_diag, "Goto last diagnostic",
+        goto_next_problem, "Goto next error or warning (wraps around)",
+        goto_prev_problem, "Goto previous error or warning (wraps around)",
         goto_next_diag, "Goto next diagnostic",
         goto_prev_diag, "Goto previous diagnostic",
         goto_next_change, "Goto next change",
@@ -4330,6 +4332,66 @@ fn goto_last_diag(cx: &mut Context) {
     doc.set_selection(view.id, selection);
     view.diagnostics_handler
         .immediately_show_diagnostic(doc, view.id);
+}
+
+/// The start of the error or warning after (`forward`) or before the cursor, going around the
+/// end of the buffer.
+fn problem_from(doc: &Document, cursor: usize, forward: bool) -> Option<usize> {
+    use helix_core::diagnostic::Severity;
+    let mut starts: Vec<usize> = doc
+        .diagnostics()
+        .iter()
+        .filter(|diag| diag.severity.unwrap_or(Severity::Hint) >= Severity::Warning)
+        .map(|diag| diag.range.start)
+        .collect();
+    starts.sort_unstable();
+    starts.dedup();
+    if forward {
+        starts
+            .iter()
+            .find(|&&start| start > cursor)
+            .or(starts.first())
+            .copied()
+    } else {
+        starts
+            .iter()
+            .rev()
+            .find(|&&start| start < cursor)
+            .or(starts.last())
+            .copied()
+    }
+}
+
+fn goto_problem(cx: &mut Context, forward: bool) {
+    let motion = move |editor: &mut Editor| {
+        let (view, doc) = current!(editor);
+        let cursor = doc
+            .selection(view.id)
+            .primary()
+            .cursor(doc.text().slice(..));
+        let Some(start) = problem_from(doc, cursor, forward) else {
+            editor.set_status("No errors or warnings");
+            return;
+        };
+        if start != cursor {
+            push_jump(view, doc);
+        }
+        doc.set_selection(view.id, Selection::point(start));
+        view.diagnostics_handler
+            .immediately_show_diagnostic(doc, view.id);
+        let (view_id, doc_id) = (view.id, doc.id());
+        // With `fancy`, the card shows what's there until the cursor moves.
+        editor.diagnostic_card = Some((view_id, doc_id, start));
+    };
+    cx.editor.apply_motion(motion);
+}
+
+fn goto_next_problem(cx: &mut Context) {
+    goto_problem(cx, true)
+}
+
+fn goto_prev_problem(cx: &mut Context) {
+    goto_problem(cx, false)
 }
 
 fn goto_next_diag(cx: &mut Context) {

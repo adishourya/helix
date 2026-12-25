@@ -22,6 +22,7 @@ mod test {
     mod command_line;
     mod commands;
     mod completion;
+    mod diagnostic_card;
     mod fancy;
     mod folding;
     mod movement;

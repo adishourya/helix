@@ -1762,6 +1762,9 @@ pub struct Editor {
 
     pub status_msg: Option<(Cow<'static, str>, Severity)>,
     pub autoinfo: Option<Info>,
+    /// With `editor.fancy`: show the diagnostic card for this view while its primary cursor
+    /// stays at this position, even with the messages off (set by the problem jumps).
+    pub diagnostic_card: Option<(ViewId, DocumentId, usize)>,
 
     pub config: Arc<dyn DynAccess<Config>>,
     pub auto_pairs: Option<AutoPairs>,
@@ -1927,6 +1930,7 @@ impl Editor {
             ))),
             status_msg: None,
             autoinfo: None,
+            diagnostic_card: None,
             idle_timer: Box::pin(sleep(conf.idle_timeout)),
             redraw_timer: Box::pin(sleep(Duration::MAX)),
             auto_reload_timer: Box::pin(sleep(match conf.auto_reload.interval {
