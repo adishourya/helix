@@ -3757,11 +3757,8 @@ fn open_palette(cx: &mut Context, lean: bool) {
                         .unwrap_or_default()
                         .into()
                 }),
-                ui::PickerColumn::new("doc", |item: &palette::Item, _| {
-                    item.command.doc().lines().next().unwrap_or_default().into()
-                })
-                .without_filtering(),
-                // What typing matches, in any order: `git stage`, `close buffer`.
+                // What typing matches, in any order: `git stage`, `close buffer`. The
+                // descriptions aren't shown (the names say enough) but typing still finds them.
                 ui::PickerColumn::hidden_matching("find", |item: &palette::Item, _| {
                     item.search().into()
                 }),

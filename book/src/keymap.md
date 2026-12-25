@@ -339,7 +339,7 @@ This layer is a kludge of mappings, mostly pickers.
 | `R`     | Replace selections by clipboard contents                                | `replace_selections_with_clipboard`        |
 | `/`     | Global search in workspace folder                                       | `global_search`                            |
 | `x`     | [Search & replace](#search--replace) in workspace folder                | `global_replace`                           |
-| `?`     | The command palette: every command worth looking up, in groups; type any words of a group, name or description (`git stage`) | `command_palette` |
+| `?`     | The command palette: every command worth looking up, by group and name; type any words of a group, name or description (`git stage`) | `command_palette` |
 | `B`     | Show blame for the current line                                         | `blame_line`                             |
 | `l`     | Run the [code lens](./editor.md#editorcode-lens-section) of the line (▶ Run, tests, references) | `code_lens` |
 
