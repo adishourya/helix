@@ -167,16 +167,22 @@ impl Component for Peek {
             .map(|line| line.width() as u16)
             .max()
             .unwrap_or(0);
-        let width = (self.number_width() + 2 + code_width)
-            .max(loaded.title.width() as u16 + 6)
+        // A column and a row of margin all round: the card's edges are drawn there.
+        let width = (self.number_width() + 2 + code_width + 2)
+            .max(loaded.title.width() as u16 + 8)
             .min(MAX_WIDTH)
             .min(viewport.0);
         // the title, the rule under it, the lines
-        let height = 2 + loaded.lines.len() as u16;
+        let height = 2 + loaded.lines.len() as u16 + 2;
         Some((width, height))
     }
 
     fn render(&mut self, area: Rect, surface: &mut Surface, cx: &mut Context) {
+        // Inside the card's edges.
+        let area = area.inner(helix_view::graphics::Margin::all(1));
+        if area.height == 0 {
+            return;
+        }
         let theme: &Theme = &cx.editor.theme;
         let card = frame::card_style(theme, theme.get("ui.popup"));
         let dim = card.add_modifier(Modifier::DIM);
