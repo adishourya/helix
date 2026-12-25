@@ -412,6 +412,8 @@ impl MappableCommand {
         file_picker_in_current_buffer_directory, "Open file picker at current buffer's directory",
         file_picker_in_current_directory, "Open file picker at current working directory",
         file_explorer, "Open file explorer in workspace root",
+        toggle_explorer, "Open the file explorer sidebar, or move the keys into or out of it",
+        close_explorer, "Close the file explorer sidebar",
         file_explorer_in_current_buffer_directory, "Open file explorer at current buffer's directory",
         file_explorer_in_current_directory, "Open file explorer at current working directory",
         code_action, "Perform code action",
@@ -6362,11 +6364,26 @@ fn rotate_view_reverse(cx: &mut Context) {
 }
 
 fn jump_view_right(cx: &mut Context) {
+    if ui::explorer::focus_across(cx.editor, helix_view::editor::ExplorerPosition::Right) {
+        return;
+    }
     cx.editor.focus_direction(tree::Direction::Right)
 }
 
 fn jump_view_left(cx: &mut Context) {
+    if ui::explorer::focus_across(cx.editor, helix_view::editor::ExplorerPosition::Left) {
+        return;
+    }
     cx.editor.focus_direction(tree::Direction::Left)
+}
+
+fn toggle_explorer(cx: &mut Context) {
+    ui::explorer::toggle(cx.editor)
+}
+
+fn close_explorer(cx: &mut Context) {
+    cx.editor.explorer.open = false;
+    cx.editor.explorer.focused = false;
 }
 
 fn jump_view_up(cx: &mut Context) {

@@ -41,8 +41,11 @@ pub struct Peek {
     loaded: Vec<Loaded>,
     items: Vec<PeekItem>,
     index: usize,
-    jump: Rc<dyn Fn(&mut Editor, usize)>,
+    jump: Jump,
 }
+
+/// Goes to the place at the index it's given.
+type Jump = Rc<dyn Fn(&mut Editor, usize)>;
 
 /// The lines shown around `line` of `total`: from a little above to a screenful below.
 pub fn window(line: usize, total: usize) -> std::ops::Range<usize> {

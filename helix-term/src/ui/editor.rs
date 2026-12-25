@@ -55,6 +55,8 @@ pub struct EditorView {
     mouse_hover_word: Option<(ViewId, ops::Range<usize>)>,
     /// Where the bufferline's buffers are, for clicks: (row, columns, buffer).
     bufferline_buffers: Vec<(u16, ops::Range<u16>, helix_view::DocumentId)>,
+    /// The file explorer sidebar, once opened (kept while closed, with its open folders).
+    explorer: Option<super::explorer::Explorer>,
 }
 
 #[derive(Debug, Clone)]
@@ -82,6 +84,7 @@ impl EditorView {
             divider_drag: None,
             mouse_hover_word: None,
             bufferline_buffers: Vec::new(),
+            explorer: None,
         }
     }
 
@@ -1874,6 +1877,13 @@ impl EditorView {
                 None => EventResult::Ignored(None),
             };
         }
+        if cxt.editor.explorer.open {
+            if let Some(explorer) = &mut self.explorer {
+                if explorer.handle_mouse(event, cxt) {
+                    return EventResult::Consumed(None);
+                }
+            }
+        }
         // Clicks and scrolls end hovering.
         let close_hover = self.end_mouse_hover(cxt);
         match (self.handle_mouse_action(event, cxt), close_hover) {
@@ -2299,7 +2309,17 @@ impl Component for EditorView {
 
                 let mode = cx.editor.mode();
 
-                if !self.on_next_key(OnKeyCallbackKind::PseudoPending, &mut cx, key) {
+                // The explorer has the keys: it takes those it uses.
+                let explorer_took = cx.editor.explorer.focused
+                    && mode == Mode::Normal
+                    && self.keymaps.pending().is_empty()
+                    && self.on_next_key.is_none()
+                    && self
+                        .explorer
+                        .as_mut()
+                        .is_some_and(|explorer| explorer.handle_key(key, &mut cx));
+                if explorer_took {
+                } else if !self.on_next_key(OnKeyCallbackKind::PseudoPending, &mut cx, key) {
                     match mode {
                         Mode::Insert => {
                             // let completion swallow the event if necessary
@@ -2458,6 +2478,19 @@ impl Component for EditorView {
         // Editor area decreases by 1, to give 1 line of vertical space for bufferline
 
         let bufferline_separator = use_bufferline && config.separators.bufferline;
+        // The explorer: its own column from the top, beside the bufferline and the views.
+        let mut top_area = area;
+        if cx.editor.explorer.open {
+            let (sidebar, rest) = super::explorer::split(cx.editor, editor_area);
+            editor_area = rest;
+            top_area = Rect::new(rest.x, area.y, rest.width, area.height);
+            let explorer = self
+                .explorer
+                .get_or_insert_with(|| super::explorer::Explorer::new(cx.editor));
+            explorer.render(sidebar, surface, cx.editor);
+        } else {
+            cx.editor.explorer.focused = false;
+        }
         if use_bufferline {
             editor_area = editor_area.clip_top(1);
         }
@@ -2504,7 +2537,7 @@ impl Component for EditorView {
         self.bufferline_buffers.clear();
         let mut active_tab = None;
         if use_bufferline {
-            let row = area.with_height(1);
+            let row = top_area.with_height(1);
             for (columns, doc, active) in
                 Self::render_bufferline(cx.editor, row, surface, config.bufferline_tabs)
             {
@@ -2643,6 +2676,10 @@ impl Component for EditorView {
     }
 
     fn cursor(&self, _area: Rect, editor: &Editor) -> (Option<Position>, CursorKind) {
+        // The explorer has the keys: no cursor in the text.
+        if editor.explorer.open && editor.explorer.focused {
+            return (None, CursorKind::Hidden);
+        }
         match editor.cursor() {
             // all block cursors are drawn manually, unless the terminal draws the primary one
             (pos, CursorKind::Block) if !editor.config().terminal_block_cursor => {

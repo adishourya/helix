@@ -4,6 +4,7 @@ pub mod confirm;
 pub mod diagnostic_card;
 mod document;
 pub(crate) mod editor;
+pub mod explorer;
 pub mod frame;
 mod info;
 pub mod lsp;
