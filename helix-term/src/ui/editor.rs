@@ -49,17 +49,12 @@ pub struct EditorView {
     terminal_focused: bool,
     /// The view whose scrollbar is being dragged with the mouse.
     scrollbar_drag: Option<ViewId>,
-    /// The columns the statuslines of the views at the bottom may reach, left and right: past
-    /// the explorer beside them.
-    statusline_reach: (u16, u16),
     /// The split divider being dragged with the mouse, to resize the splits beside it.
     divider_drag: Option<helix_view::tree::Divider>,
     /// The word under the mouse that a hover popup is for (or pending for): view, char range.
     mouse_hover_word: Option<(ViewId, ops::Range<usize>)>,
     /// Where the bufferline's buffers are, for clicks: (row, columns, buffer).
     bufferline_buffers: Vec<(u16, ops::Range<u16>, helix_view::DocumentId)>,
-    /// The file explorer sidebar (yazi), while it runs: kept while hidden, gone when yazi quits.
-    explorer: Option<super::explorer::Explorer>,
 }
 
 #[derive(Debug, Clone)]
@@ -84,11 +79,9 @@ impl EditorView {
             spinners: ProgressSpinners::default(),
             terminal_focused: true,
             scrollbar_drag: None,
-            statusline_reach: (0, 0),
             divider_drag: None,
             mouse_hover_word: None,
             bufferline_buffers: Vec::new(),
-            explorer: None,
         }
     }
 
@@ -421,22 +414,10 @@ impl EditorView {
             Self::render_scrollbar(doc, view, bar, theme, config.enable_diagnostics, surface);
         }
 
-        let mut statusline_area = view
+        let statusline_area = view
             .area
             .clip_top(view.area.height.saturating_sub(1))
             .clip_bottom(1); // -1 from bottom to remove commandline
-                             // At the bottom beside the explorer: on under it, to the screen's edge.
-        let tree = editor.tree.area();
-        if view.area.bottom() == tree.bottom() {
-            let (reach_left, reach_right) = self.statusline_reach;
-            if view.area.left() == tree.left() && reach_left < statusline_area.left() {
-                statusline_area.width += statusline_area.left() - reach_left;
-                statusline_area.x = reach_left;
-            }
-            if view.area.right() == tree.right() && reach_right > statusline_area.right() {
-                statusline_area.width = reach_right - statusline_area.x;
-            }
-        }
 
         let mut context =
             statusline::RenderContext::new(editor, doc, view, is_focused, &self.spinners);
@@ -1893,13 +1874,6 @@ impl EditorView {
                 None => EventResult::Ignored(None),
             };
         }
-        if cxt.editor.explorer.open {
-            if let Some(explorer) = &mut self.explorer {
-                if explorer.handle_mouse(event, cxt) {
-                    return EventResult::Consumed(None);
-                }
-            }
-        }
         // Clicks and scrolls end hovering.
         let close_hover = self.end_mouse_hover(cxt);
         match (self.handle_mouse_action(event, cxt), close_hover) {
@@ -2288,12 +2262,6 @@ impl Component for EditorView {
 
         match event {
             Event::Paste(contents) => {
-                if cx.editor.explorer.open && cx.editor.explorer.focused {
-                    if let Some(explorer) = &mut self.explorer {
-                        explorer.handle_paste(contents);
-                        return EventResult::Consumed(None);
-                    }
-                }
                 self.handle_non_key_input(&mut cx);
                 cx.count = cx.editor.count;
                 commands::paste_bracketed_value(&mut cx, contents.clone());
@@ -2331,17 +2299,7 @@ impl Component for EditorView {
 
                 let mode = cx.editor.mode();
 
-                // The explorer has the keys: it takes those it uses.
-                let explorer_took = cx.editor.explorer.focused
-                    && mode == Mode::Normal
-                    && self.keymaps.pending().is_empty()
-                    && self.on_next_key.is_none()
-                    && self
-                        .explorer
-                        .as_mut()
-                        .is_some_and(|explorer| explorer.handle_key(key, &mut cx));
-                if explorer_took {
-                } else if !self.on_next_key(OnKeyCallbackKind::PseudoPending, &mut cx, key) {
+                if !self.on_next_key(OnKeyCallbackKind::PseudoPending, &mut cx, key) {
                     match mode {
                         Mode::Insert => {
                             // let completion swallow the event if necessary
@@ -2504,33 +2462,9 @@ impl Component for EditorView {
         if use_bufferline {
             editor_area = editor_area.clip_top(1);
         }
-        // The statuslines of the views at the bottom reach this far: past the explorer.
-        self.statusline_reach = (editor_area.left(), editor_area.right());
-        // The explorer: a column between the bufferline and the statuslines, beside the views.
-        let mut scrollbar_x = None;
-        if cx.editor.explorer.open {
-            let layout = super::explorer::layout(cx.editor, editor_area);
-            editor_area = layout.views;
-            scrollbar_x = layout.scrollbar_x;
-            if self.explorer.as_ref().is_some_and(|e| e.finished()) {
-                self.explorer = None;
-            }
-            let explorer = self.explorer.get_or_insert_with(Default::default);
-            explorer.render(layout.sidebar, surface, cx.editor);
-            if explorer.finished() {
-                self.explorer = None;
-            }
-        } else {
-            cx.editor.explorer.focused = false;
-        }
 
         // if the terminal size suddenly changed, we need to trigger a resize
         cx.editor.resize(editor_area);
-        // The views beside the explorer on the right: their scrollbar at the screen's edge.
-        let views_right = cx.editor.tree.area().right();
-        for (view, _) in cx.editor.tree.views_mut() {
-            view.scrollbar_x = scrollbar_x.filter(|_| view.area.right() == views_right);
-        }
 
         if cx.editor.step_scroll_animations() {
             cx.editor.request_frame();
@@ -2598,7 +2532,7 @@ impl Component for EditorView {
             }
         }
 
-        // The views' area, not the screen: no border between the last view and the explorer.
+        // The views' area, not the screen: no border right of the last view.
         let views_area = cx.editor.tree.area();
         for (view, is_focused) in cx.editor.tree.views() {
             let doc = cx.editor.document(view.doc).unwrap();
@@ -2712,13 +2646,6 @@ impl Component for EditorView {
     }
 
     fn cursor(&self, _area: Rect, editor: &Editor) -> (Option<Position>, CursorKind) {
-        // The explorer has the keys: its cursor, none in the text.
-        if editor.explorer.open && editor.explorer.focused {
-            return match &self.explorer {
-                Some(explorer) => explorer.cursor(editor),
-                None => (None, CursorKind::Hidden),
-            };
-        }
         match editor.cursor() {
             // all block cursors are drawn manually, unless the terminal draws the primary one
             (pos, CursorKind::Block) if !editor.config().terminal_block_cursor => {

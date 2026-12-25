@@ -235,12 +235,6 @@ impl Application {
                 .unwrap_or_else(|_| editor.new_file(Action::VerticalSplit));
         }
 
-        // The explorer beside the files from the start; the keys stay with them.
-        if editor.config().explorer.open_on_startup {
-            editor.explorer.open = true;
-            editor.explorer.focused = false;
-        }
-
         #[cfg(windows)]
         let signals = futures_util::stream::empty();
         #[cfg(not(windows))]

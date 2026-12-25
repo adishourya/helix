@@ -1,7 +1,6 @@
 mod docgen;
 mod helpers;
 mod path;
-mod yazi;
 
 use std::{env, error::Error};
 
@@ -662,9 +661,6 @@ Usage: Run with `cargo xtask <task>`, eg. `cargo xtask docgen`.
                                    winning capture per span for an arbitrary input file.
         theme-check [themes]       Check that the theme files in runtime/themes/ are valid for the
                                    given themes, or all themes if none are specified.
-        yazi [--no-install]        Build the yazi the file explorer runs, at the version helix
-                                   pins (with helix's Rust, or $YAZI_TOOLCHAIN), into target/yazi,
-                                   and install it in helix's data folder unless --no-install.
 "
         );
     }
@@ -681,7 +677,6 @@ fn main() -> Result<(), DynError> {
             "indent-check" => tasks::indentcheck(args)?,
             "highlight-check" => tasks::highlightcheck(args)?,
             "theme-check" => tasks::themecheck(args)?,
-            "yazi" => yazi::yazi(args)?,
             invalid => return Err(format!("Invalid task name: {}", invalid).into()),
         },
     };

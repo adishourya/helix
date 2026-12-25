@@ -90,51 +90,6 @@ where
     )
 }
 
-/// Which side of the editor the file explorer is on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum ExplorerPosition {
-    Left,
-    Right,
-}
-
-/// The file explorer: yazi in a sidebar beside the views (not a split), `space e` to open or
-/// focus it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
-pub struct ExplorerConfig {
-    pub position: ExplorerPosition,
-    /// Its width in columns (at most half the screen).
-    pub width: u16,
-    /// The program it runs, with its arguments; empty: the yazi that comes with helix. The
-    /// folder to show is added at the end.
-    pub command: Vec<String>,
-    /// Open it when helix starts (the keys stay with the files).
-    pub open_on_startup: bool,
-}
-
-impl Default for ExplorerConfig {
-    fn default() -> Self {
-        Self {
-            position: ExplorerPosition::Left,
-            width: 32,
-            command: Vec::new(),
-            open_on_startup: false,
-        }
-    }
-}
-
-/// The file explorer's state that commands change (yazi's terminal lives in helix-term's
-/// EditorView).
-#[derive(Debug, Default, Clone)]
-pub struct ExplorerState {
-    pub open: bool,
-    /// Keys go to it first.
-    pub focused: bool,
-    /// The folder it starts in, instead of the first file's: where yazi was when it quit.
-    pub root: Option<PathBuf>,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
 pub struct CodeLensConfig {
@@ -568,8 +523,6 @@ pub struct Config {
     pub separators: SeparatorsConfig,
     /// Actions shown above lines: language servers' code lenses and runnables.
     pub code_lens: CodeLensConfig,
-    /// The file explorer sidebar.
-    pub explorer: ExplorerConfig,
     /// Show a scrollbar on the right of each view. Defaults to false.
     pub scrollbar: bool,
     /// Jupyter notebooks and `# %%` cells.
@@ -1680,7 +1633,6 @@ impl Default for Config {
             fold_marker: None,
             ghost_linenr_marker: None,
             code_lens: CodeLensConfig::default(),
-            explorer: ExplorerConfig::default(),
             scrollbar: false,
             notebook: NotebookConfig::default(),
             completion_menu: CompletionMenuConfig::default(),
@@ -1820,8 +1772,6 @@ pub struct Editor {
     /// With `editor.fancy`: show the diagnostic card for this view while its primary cursor
     /// stays at this position, even with the messages off (set by the problem jumps).
     pub diagnostic_card: Option<(ViewId, DocumentId, usize)>,
-    /// The file explorer sidebar's state.
-    pub explorer: ExplorerState,
 
     pub config: Arc<dyn DynAccess<Config>>,
     pub auto_pairs: Option<AutoPairs>,
@@ -1988,7 +1938,6 @@ impl Editor {
             status_msg: None,
             autoinfo: None,
             diagnostic_card: None,
-            explorer: ExplorerState::default(),
             idle_timer: Box::pin(sleep(conf.idle_timeout)),
             redraw_timer: Box::pin(sleep(Duration::MAX)),
             auto_reload_timer: Box::pin(sleep(match conf.auto_reload.interval {

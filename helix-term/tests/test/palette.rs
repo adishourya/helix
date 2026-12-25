@@ -104,20 +104,67 @@ async fn equals_opens_the_short_palette() -> anyhow::Result<()> {
     let mut app = helpers::AppBuilder::new()
         .with_config(test_config())
         .build()?;
-    test_key_sequence(
+    let rows = |lines: &[String]| {
+        lines
+            .iter()
+            .filter(|line| ["Code ", "Git ", "Files "].iter().any(|g| line.contains(g)))
+            .count()
+    };
+    test_key_sequences(
         &mut app,
-        Some("="),
-        Some(&|app| {
-            let lines = screen_lines(app);
-            let has = |text: &str| lines.iter().any(|l| l.contains(text));
-            assert!(has(" 37/37 "), "{lines:#?}");
-            for listed in ["stage_hunk", "toggle_explorer", "peek_definition"] {
-                assert!(has(listed), "{listed}: {lines:#?}");
-            }
-            for left_out in ["preview_hunk", "file_explorer", ":write", "buffer_picker"] {
-                assert!(!has(left_out), "{left_out}: {lines:#?}");
-            }
-        }),
+        vec![
+            (
+                Some("="),
+                Some(&|app| {
+                    let lines = screen_lines(app);
+                    let has = |text: &str| lines.iter().any(|l| l.contains(text));
+                    assert!(has(" 37/37 "), "{lines:#?}");
+                    // a small card: the first 10, Code first; no header row
+                    assert!(has("peek_definition"), "{lines:#?}");
+                    assert_eq!(10, rows(&lines), "{lines:#?}");
+                    assert!(!lines
+                        .iter()
+                        .any(|l| l.contains("command") && l.contains("keys")));
+                    let card = lines.iter().find(|l| l.contains("37/37")).unwrap();
+                    let width = card.trim().chars().count();
+                    assert!(width <= 80, "{width}: {card:?}");
+                }),
+            ),
+            // what isn't in view is found by typing; what was left out isn't
+            (
+                Some("stage"),
+                Some(&|app| {
+                    let lines = screen_lines(app);
+                    let has = |text: &str| lines.iter().any(|l| l.contains(text));
+                    assert!(has("stage_hunk"), "{lines:#?}");
+                }),
+            ),
+            (
+                Some("<backspace><backspace><backspace><backspace><backspace>file"),
+                Some(&|app| {
+                    let lines = screen_lines(app);
+                    let has = |text: &str| lines.iter().any(|l| l.contains(text));
+                    assert!(has("file_explorer"), "{lines:#?}");
+                    for left_out in [
+                        "file_explorer_in_current_directory",
+                        ":write",
+                        "buffer_picker",
+                    ] {
+                        assert!(!has(left_out), "{left_out}: {lines:#?}");
+                    }
+                }),
+            ),
+            (
+                Some("<backspace><backspace><backspace><backspace>preview hunk"),
+                Some(&|app| {
+                    let lines = screen_lines(app);
+                    assert!(
+                        !lines.iter().any(|l| l.contains("preview_hunk")),
+                        "{lines:#?}"
+                    );
+                }),
+            ),
+        ],
         false,
     )
     .await

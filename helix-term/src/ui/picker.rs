@@ -295,7 +295,16 @@ pub struct Picker<T: 'static + Send + Sync, D: 'static> {
     /// Selected item the current `preview_scroll_offset` applies to; the scroll resets
     /// to the top when the selection changes.
     preview_scroll_cursor: u32,
+    /// Drawn like the command line's palette: a card at the top center, as wide as its rows
+    /// need and as tall as its matches (at most [`COMPACT_ROWS`]), without a header. Not
+    /// wrapped in an overlay: it places itself.
+    compact: bool,
 }
+
+/// The most rows a compact picker shows at once.
+const COMPACT_ROWS: u32 = 10;
+/// The widest a compact picker gets.
+const COMPACT_MAX_WIDTH: u16 = 80;
 
 impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
     pub fn stream(
@@ -425,7 +434,57 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             preview_scroll_offset: 0,
             preview_height: 0,
             preview_scroll_cursor: 0,
+            compact: false,
         }
+    }
+
+    /// Draws it like the command line's palette, see [`Picker::compact`]: push it without
+    /// an overlay.
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
+        self
+    }
+
+    /// Where a compact picker goes in `viewport`: below the bufferline, centered, as wide as
+    /// its widest row and as tall as its matches.
+    fn compact_area(&mut self, viewport: Rect, editor: &helix_view::Editor) -> Rect {
+        let snapshot = self.matcher.snapshot();
+        // The columns as wide as their widest cell, over every item (a compact picker is a
+        // short list).
+        if snapshot.item_count() <= 2_000 {
+            for item in snapshot.matched_items(..) {
+                let mut widths = self.widths.iter_mut();
+                for column in self.columns.iter().filter(|column| !column.hidden) {
+                    let Some(Constraint::Length(width)) = widths.next() else {
+                        break;
+                    };
+                    let cell = column.format(item.data, &self.editor_data);
+                    let cell_width = cell.content.lines.first().map_or(0, |line| line.width());
+                    *width = (*width).max(cell_width as u16);
+                }
+            }
+        }
+        let visible = self.columns.iter().filter(|column| !column.hidden).count();
+        let columns: u16 = self
+            .widths
+            .iter()
+            .take(visible)
+            .map(|width| match width {
+                Constraint::Length(width) => *width,
+                _ => 0,
+            })
+            .sum();
+        // The selection's 3 columns, the spaces between columns, the card's edges and air.
+        let content = 3 + columns + visible.saturating_sub(1) as u16 + 3;
+        let width = content
+            .clamp(40, COMPACT_MAX_WIDTH)
+            .min(viewport.width.saturating_sub(4));
+        let rows = snapshot.matched_item_count().clamp(1, COMPACT_ROWS) as u16;
+        // The card's edges, the input, the line under it, the rows.
+        let top = viewport.y + super::frame::top_inset(editor) + 1;
+        let height = (2 + 2 + rows).min(viewport.bottom().saturating_sub(top + 2));
+        let x = viewport.x + viewport.width.saturating_sub(width) / 2;
+        Rect::new(x, top, width, height)
     }
 
     pub fn injector(&self) -> Injector<T, D> {
@@ -561,7 +620,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
     }
 
     fn header_height(&self) -> u16 {
-        if self.columns.len() > 1 {
+        if self.columns.len() > 1 && !self.compact {
             1
         } else {
             0
@@ -805,7 +864,22 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
         );
 
         let area = inner.clip_left(1).with_height(1);
-        let line_area = area.clip_right(count.len() as u16 + 1);
+        let mut line_area = area.clip_right(count.len() as u16 + 1);
+        // Compact: the icon the command line's palette starts with.
+        if self.compact {
+            use helix_view::editor::CompletionIcons;
+            let icon = match cx.editor.config().completion_menu.icons {
+                CompletionIcons::NerdFont => "\u{f120} ",
+                _ => "› ",
+            };
+            let theme = &cx.editor.theme;
+            let accent = super::frame::accent_color(theme)
+                .map(|color| card.fg(color))
+                .unwrap_or(card.patch(text_style));
+            surface.set_stringn(line_area.x, line_area.y, icon, 2, accent);
+            line_area = line_area
+                .clip_left(helix_core::unicode::width::UnicodeWidthStr::width(icon) as u16);
+        }
 
         // render the prompt first since it will clear its background
         self.prompt.render(line_area, surface, cx);
@@ -936,7 +1010,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             .widths(&self.widths);
 
         // -- Header
-        if self.columns.len() > 1 {
+        if self.columns.len() > 1 && !self.compact {
             let active_column = self.query.active_column(self.prompt.position());
             let header_style = cx.editor.theme.get("ui.picker.header");
             let header_column_style = cx.editor.theme.get("ui.picker.header.column");
@@ -1302,6 +1376,12 @@ impl<I: 'static + Send + Sync, D: 'static + Send + Sync> Picker<I, D> {
 
 impl<I: 'static + Send + Sync, D: 'static + Send + Sync> Component for Picker<I, D> {
     fn render(&mut self, area: Rect, surface: &mut Surface, cx: &mut Context) {
+        if self.compact {
+            self.matcher.tick(10);
+            let area = self.compact_area(area, cx.editor);
+            self.render_picker(area, surface, cx);
+            return;
+        }
         let (picker_area, preview_area) = self.layout(area);
         self.render_picker(picker_area, surface, cx);
         if let Some(preview_area) = preview_area {

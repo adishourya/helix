@@ -34,7 +34,7 @@ pub const GROUPS: &[&str] = &[
 
 /// The short palette (`=`): the commands worth looking up and nothing they repeat, in the
 /// order it lists them. No writing, buffers, search, selections, edits or the clipboard: those
-/// are keys you know. The explorer stands for its pickers, inline diff for `preview_hunk`.
+/// are keys you know. Inline diff stands for `preview_hunk`.
 pub const LEAN: &[&str] = &[
     // Code
     "peek_definition",
@@ -73,7 +73,7 @@ pub const LEAN: &[&str] = &[
     "fold_all",
     "unfold_all",
     // Files
-    "toggle_explorer",
+    "file_explorer",
     "file_picker",
     "global_search",
     "global_replace",
@@ -392,7 +392,7 @@ mod test {
             ("toggle_inline_diff", "Git"),
             ("changed_file_picker", "Git"),
             ("file_picker", "Files"),
-            ("toggle_explorer", "Files"),
+            ("file_explorer", "Files"),
             ("write-all", "Files"),
             ("reload", "Files"),
             ("buffer_picker", "Buffers"),

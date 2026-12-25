@@ -4,7 +4,6 @@ pub mod confirm;
 pub mod diagnostic_card;
 mod document;
 pub(crate) mod editor;
-pub mod explorer;
 pub mod frame;
 mod info;
 pub mod lsp;
@@ -19,7 +18,6 @@ mod select;
 mod spinner;
 mod statusline;
 pub mod sticky;
-pub mod terminal;
 mod text;
 mod text_decorations;
 

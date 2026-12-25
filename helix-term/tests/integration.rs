@@ -23,7 +23,6 @@ mod test {
     mod commands;
     mod completion;
     mod diagnostic_card;
-    mod explorer;
     mod fancy;
     mod folding;
     mod inline_diff;

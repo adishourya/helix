@@ -337,55 +337,6 @@ Note that the ignore files consulted by the file explorer when `ignore` is set t
 |`git-exclude` | Enables reading `.git/info/exclude` files | `false`
 |`flatten-dirs` | Enables flattening single child directories | `true`
 
-### `[editor.explorer]` Section
-
-The file explorer sidebar, opened with `space e` (the file explorer picker is on `space E`), is
-[yazi](https://yazi-rs.github.io) running in a terminal inside helix. It follows the file in the
-first split (the top left one; the only one when there's one): it starts on that file, and shows
-it again whenever that split's buffer changes. It sits beside the views, on the left or the
-right, between the bufferline and the statusline: both run past it to the screen's edge, and
-on the right the scrollbar of the views beside it is at the screen's edge too, past yazi. It
-isn't a split or a buffer: it never shows in the bufferline, there's only ever one, and it goes
-when the last view closes.
-
-It is the yazi that comes with helix, at the version helix pins: `cargo xtask yazi` builds it
-and installs it in helix's data folder (`~/.local/share/helix/yazi/bin` on Linux), and helix
-always runs that one. If it isn't there, helix uses the `yazi` on `PATH` and says so. Your own
-yazi config (`~/.config/yazi`) applies, plugins included, and so do the shapes of your
-`theme.toml` (pills, separators, icons), but its colors come from the helix theme:
-`ui.menu.selected` for the file under yazi's cursor, `ui.statusline.normal`/`.select`/`.insert`
-for its mode, `ui.window` for its borders, `diff.plus`/`diff.minus` for copied and cut files,
-`ui.text.directory` (else `type`) for folders. Changing the helix theme restarts yazi in the new
-colors. While the editor has the keys, the file under yazi's cursor isn't highlighted. Pictures
-aren't previewed.
-
-```toml
-[editor.explorer]
-position = "right"
-width = 36
-```
-
-| Key | Description | Default |
-|--|--|---------|
-| `position` | `"left"` or `"right"` of the views | `"left"` |
-| `width` | Its width in columns, at most half the screen | `32` |
-| `command` | Another program to run instead, with its arguments; the folder is added at the end | `[]` (helix's yazi) |
-| `open-on-startup` | Open it when helix starts; the keys stay with the files | `false` |
-
-When the explorer has the keys (after `space e`, a click in it, or `C-w h`/`C-w l` from the
-split next to it), they all go to yazi, except:
-
-| Key | Action |
-|--|--|
-| `Esc` | Give the keys back to the editor. While yazi asks for something (a rename, a search, a filter), `Esc` is yazi's and cancels it |
-| `C-w` | Give the keys back to the editor, and start a window command (`C-w l` moves to the split beside it) |
-
-Opening a file in yazi (`Enter` or `o` on a text file, as yazi opens files with `$EDITOR`) opens
-it in helix, in the view beside the sidebar, and gives the keys back. `q` in yazi closes the
-sidebar; the next `space e` starts on the first split's file again (or where yazi was, when
-that split has no file). A click in the views also gives them the
-keys.
-
 ### `[editor.buffer-picker]` Section
 
 Set options for buffer picker.
