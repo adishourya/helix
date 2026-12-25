@@ -55,7 +55,7 @@ pub struct EditorView {
     mouse_hover_word: Option<(ViewId, ops::Range<usize>)>,
     /// Where the bufferline's buffers are, for clicks: (row, columns, buffer).
     bufferline_buffers: Vec<(u16, ops::Range<u16>, helix_view::DocumentId)>,
-    /// The file explorer sidebar, once opened (kept while closed, with its open folders).
+    /// The file explorer sidebar (yazi), while it runs: kept while hidden, gone when yazi quits.
     explorer: Option<super::explorer::Explorer>,
 }
 
@@ -2272,6 +2272,12 @@ impl Component for EditorView {
 
         match event {
             Event::Paste(contents) => {
+                if cx.editor.explorer.open && cx.editor.explorer.focused {
+                    if let Some(explorer) = &mut self.explorer {
+                        explorer.handle_paste(contents);
+                        return EventResult::Consumed(None);
+                    }
+                }
                 self.handle_non_key_input(&mut cx);
                 cx.count = cx.editor.count;
                 commands::paste_bracketed_value(&mut cx, contents.clone());
@@ -2484,10 +2490,14 @@ impl Component for EditorView {
             let (sidebar, rest) = super::explorer::split(cx.editor, editor_area);
             editor_area = rest;
             top_area = Rect::new(rest.x, area.y, rest.width, area.height);
-            let explorer = self
-                .explorer
-                .get_or_insert_with(|| super::explorer::Explorer::new(cx.editor));
+            if self.explorer.as_ref().is_some_and(|e| e.finished()) {
+                self.explorer = None;
+            }
+            let explorer = self.explorer.get_or_insert_with(Default::default);
             explorer.render(sidebar, surface, cx.editor);
+            if explorer.finished() {
+                self.explorer = None;
+            }
         } else {
             cx.editor.explorer.focused = false;
         }
@@ -2676,9 +2686,12 @@ impl Component for EditorView {
     }
 
     fn cursor(&self, _area: Rect, editor: &Editor) -> (Option<Position>, CursorKind) {
-        // The explorer has the keys: no cursor in the text.
+        // The explorer has the keys: its cursor, none in the text.
         if editor.explorer.open && editor.explorer.focused {
-            return (None, CursorKind::Hidden);
+            return match &self.explorer {
+                Some(explorer) => explorer.cursor(editor),
+                None => (None, CursorKind::Hidden),
+            };
         }
         match editor.cursor() {
             // all block cursors are drawn manually, unless the terminal draws the primary one

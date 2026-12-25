@@ -19,6 +19,7 @@ mod select;
 mod spinner;
 mod statusline;
 pub mod sticky;
+pub mod terminal;
 mod text;
 mod text_decorations;
 

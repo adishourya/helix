@@ -98,25 +98,17 @@ pub enum ExplorerPosition {
     Right,
 }
 
-/// The file explorer: a sidebar beside the views (not a split), `space e` to open or focus it.
+/// The file explorer: yazi in a sidebar beside the views (not a split), `space e` to open or
+/// focus it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
 pub struct ExplorerConfig {
     pub position: ExplorerPosition,
     /// Its width in columns (at most half the screen).
     pub width: u16,
-    /// Nerd Font icons for files and folders.
-    pub icons: bool,
-    /// Color files by their git status, and mark it.
-    pub git: bool,
-    /// Show hidden files (starting with `.`); `.` toggles it.
-    pub hidden: bool,
-    /// Reveal the current buffer's file when it changes.
-    pub follow: bool,
-    /// The program `-` runs in the selected folder; `{dir}` is replaced with it.
-    pub external: Vec<String>,
-    /// `d` moves to the trash (`gio trash` or `trash-put`) when there is one; false deletes.
-    pub trash: bool,
+    /// The program it runs, with its arguments; empty: the yazi that comes with helix. The
+    /// folder to show is added at the end.
+    pub command: Vec<String>,
 }
 
 impl Default for ExplorerConfig {
@@ -124,29 +116,19 @@ impl Default for ExplorerConfig {
         Self {
             position: ExplorerPosition::Left,
             width: 32,
-            icons: true,
-            git: true,
-            hidden: false,
-            follow: true,
-            external: vec!["rex-float".into(), "yazi".into(), "{dir}".into()],
-            trash: true,
+            command: Vec::new(),
         }
     }
 }
 
-/// The file explorer's state that commands change (its tree lives in helix-term's EditorView).
+/// The file explorer's state that commands change (yazi's terminal lives in helix-term's
+/// EditorView).
 #[derive(Debug, Default, Clone)]
 pub struct ExplorerState {
     pub open: bool,
     /// Keys go to it first.
     pub focused: bool,
-    /// Read the folders and git status again (set after files change).
-    pub refresh: bool,
-    /// Select this path (after it was created or renamed).
-    pub reveal: Option<PathBuf>,
-    /// Only names containing this (`/` in the explorer).
-    pub filter: String,
-    /// The folder it shows, instead of the working directory.
+    /// The folder it starts in, instead of the first file's: where yazi was when it quit.
     pub root: Option<PathBuf>,
 }
 

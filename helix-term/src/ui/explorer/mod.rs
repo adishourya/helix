@@ -1,90 +1,31 @@
-//! The file explorer: a tree of the working directory in a sidebar beside the views. It isn't a
-//! split or a buffer: [`crate::ui::EditorView`] keeps it and takes its columns off the views'
-//! area. `space e` opens it or moves the keys to it; Esc gives them back to the editor.
+//! The file explorer: yazi, in a terminal in a sidebar beside the views. It isn't a split or a
+//! buffer: [`crate::ui::EditorView`] keeps it and takes its columns off the views' area.
+//! `space e` opens it or gives it the keys; `C-w` gives them back (then `l`/`h` and the rest
+//! of `C-w` work as usual); `q` in yazi closes it.
+//!
+//! The yazi is the one that comes with helix (`cargo xtask yazi` builds and installs it), with
+//! the user's own yazi config. Files opened in it open in helix: yazi opens a text file with
+//! `$EDITOR` or `hx`, and for this yazi both are a little script that hands the file to helix
+//! through a pipe.
 
-pub mod git;
-pub mod icons;
-pub mod tree;
-
+use std::collections::HashMap;
+use std::io::Read;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, Sender};
+use std::sync::Arc;
 
-use helix_core::unicode::width::UnicodeWidthStr;
+use helix_core::Position;
 use helix_view::editor::{Action, ExplorerPosition};
-use helix_view::graphics::{Modifier, Rect, Style};
+use helix_view::graphics::{CursorKind, Rect};
 use helix_view::input::{KeyEvent, MouseButton, MouseEvent, MouseEventKind};
 use helix_view::{DocumentId, Editor, ViewId};
 use tui::buffer::Buffer as Surface;
 
 use crate::commands;
-use crate::compositor::{self, Compositor};
-use crate::ui::confirm::{Choice, Confirm};
-use crate::ui::{frame, Prompt, PromptEvent};
-use crate::{ctrl, key, shift};
-
-use tree::{Row, Tree};
-
-/// How often the folders and git status are read again while the explorer is open.
-const REFRESH_EVERY: Duration = Duration::from_secs(3);
-
-pub struct Explorer {
-    tree: Tree,
-    selected: usize,
-    scroll: usize,
-    git: Option<git::Fetch>,
-    last_refresh: Instant,
-    /// Where it was last drawn, for the mouse.
-    area: Rect,
-    /// A path copied (`y`) or cut (`x`), for `p`.
-    clipboard: Option<(PathBuf, bool)>,
-    /// The file it last revealed for `follow`.
-    followed: Option<PathBuf>,
-    /// The view and buffer when it took the keys: when they change, the editor has them back.
-    focus_from: Option<(ViewId, DocumentId)>,
-    /// The git branch, read with the folders.
-    branch: Option<String>,
-}
-
-/// The folder of the first file helix opened (the one on the command line), if any.
-fn first_file_dir(editor: &Editor) -> Option<PathBuf> {
-    editor
-        .documents()
-        .filter_map(|doc| Some((doc.id(), doc.path()?)))
-        .min_by_key(|(id, _)| *id)
-        .and_then(|(_, path)| path.parent())
-        .map(Path::to_path_buf)
-}
-
-/// The git branch the root is on: asked of a file in it, which git wants.
-fn branch(editor: &Editor, tree: &Tree) -> Option<String> {
-    let file = tree
-        .rows()
-        .iter()
-        .find(|row| !row.entry.is_dir && row.depth == 0)?;
-    let trust_full = editor
-        .workspace_trust
-        .query(
-            &helix_loader::find_workspace_in(&tree.root).0,
-            helix_loader::workspace_trust::TrustQuery::Git,
-        )
-        .is_trusted();
-    editor
-        .diff_providers
-        .get_current_head_name(&file.entry.path, trust_full)
-        .map(|name| name.load().to_string())
-}
-
-/// `style`'s text halfway to its background (dim, when they aren't RGB colors).
-fn fade(style: Style) -> Style {
-    use helix_view::graphics::Color;
-    match (style.fg, style.bg) {
-        (Some(Color::Rgb(r, g, b)), Some(Color::Rgb(br, bg, bb))) => {
-            let mix = |c: u8, base: u8| ((u16::from(c) + u16::from(base)) / 2) as u8;
-            style.fg(Color::Rgb(mix(r, br), mix(g, bg), mix(b, bb)))
-        }
-        _ => style.add_modifier(Modifier::DIM),
-    }
-}
+use crate::ctrl;
+use crate::ui::terminal::Terminal;
 
 /// The sidebar's width in a screen `total` columns wide: as configured, at most half.
 pub fn width(editor: &Editor, total: u16) -> u16 {
@@ -103,200 +44,235 @@ pub fn split(editor: &Editor, area: Rect) -> (Rect, Rect) {
     }
 }
 
-/// Like `name` but not taken in `dir`: `cart copy.rs`, `cart copy 2.rs`, …
-fn free_name(dir: &Path, name: &str) -> PathBuf {
-    let path = dir.join(name);
-    if !path.exists() {
-        return path;
-    }
-    let (stem, extension) = match name.rsplit_once('.') {
-        Some((stem, extension)) if !stem.is_empty() => (stem, format!(".{extension}")),
-        _ => (name, String::new()),
-    };
-    (1..)
-        .map(|n| match n {
-            1 => dir.join(format!("{stem} copy{extension}")),
-            n => dir.join(format!("{stem} copy {n}{extension}")),
-        })
-        .find(|path| !path.exists())
-        .unwrap()
-}
-
-fn copy_recursively(from: &Path, to: &Path) -> std::io::Result<()> {
-    if from.is_dir() {
-        std::fs::create_dir_all(to)?;
-        for entry in std::fs::read_dir(from)? {
-            let entry = entry?;
-            copy_recursively(&entry.path(), &to.join(entry.file_name()))?;
-        }
-        Ok(())
-    } else {
-        std::fs::copy(from, to).map(|_| ())
-    }
-}
-
-/// Moves `from` to `to` as `:move` does (open buffers and language servers follow), with the
-/// buffers inside a moved folder too.
-fn move_path(editor: &mut Editor, from: &Path, to: &Path) -> anyhow::Result<()> {
-    if let Some(parent) = to.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let inside: Vec<(DocumentId, PathBuf)> = editor
+/// The folder of the first file helix opened (the one on the command line), if any.
+fn first_file_dir(editor: &Editor) -> Option<PathBuf> {
+    editor
         .documents()
-        .filter_map(|doc| {
-            let path = doc.path()?;
-            let rest = path.strip_prefix(from).ok()?;
-            (!rest.as_os_str().is_empty()).then(|| (doc.id(), to.join(rest)))
-        })
-        .collect();
-    editor.move_path(from, to)?;
-    for (id, path) in inside {
-        editor.set_doc_path(id, &path);
-    }
-    Ok(())
+        .filter_map(|doc| Some((doc.id(), doc.path()?)))
+        .min_by_key(|(id, _)| *id)
+        .and_then(|(_, path)| path.parent())
+        .map(Path::to_path_buf)
 }
 
-/// Moves `path` to the trash (`gio trash` or `trash-put`), else deletes it. Its buffers close.
-fn delete(editor: &mut Editor, path: &Path) -> anyhow::Result<()> {
-    let trash = editor.config().explorer.trash;
-    let trashed = [("gio", &["trash"][..]), ("trash-put", &[][..])]
-        .iter()
-        .filter(|_| trash)
-        .find(|(program, _)| helix_stdx::env::which(program).is_ok())
-        .map(|(program, args)| {
-            std::process::Command::new(program)
-                .args(*args)
-                .arg(path)
-                .status()
-                .is_ok_and(|status| status.success())
-        })
-        .unwrap_or(false);
-    if !trashed {
-        if path.is_dir() {
-            std::fs::remove_dir_all(path)?;
-        } else {
-            std::fs::remove_file(path)?;
+/// The yazi that comes with helix: installed in helix's data folder by `cargo xtask yazi`, or,
+/// running from a build tree, built in `target/yazi`.
+pub fn bundled_yazi() -> Option<PathBuf> {
+    let installed = helix_loader::data_dir().join("yazi/bin/yazi");
+    if installed.is_file() {
+        return Some(installed);
+    }
+    // target/release/hx → target/yazi/bin/yazi
+    let exe = std::env::current_exe().ok()?;
+    let built = exe.parent()?.parent()?.join("yazi/bin/yazi");
+    built.is_file().then_some(built)
+}
+
+/// What yazi runs as `hx` and `$EDITOR`: it hands the files to the helix around it.
+const OPEN_IN_HELIX: &str = r#"#!/bin/sh
+# yazi opens files with this: they open in the helix it runs in.
+for f in "$@"; do
+  case "$f" in
+    -*) ;;
+    /*) printf '%s\n' "$f" ;;
+    *) printf '%s\n' "$PWD/$f" ;;
+  esac
+done > "$HELIX_EXPLORER_PIPE"
+"#;
+
+/// The way from yazi to helix: a folder with the `hx` script and a pipe it writes the files
+/// to, which a thread reads.
+struct Bridge {
+    dir: PathBuf,
+    pipe: PathBuf,
+    opened: Receiver<PathBuf>,
+    stop: Arc<AtomicBool>,
+}
+
+impl Bridge {
+    fn new() -> std::io::Result<Self> {
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "helix-explorer-{}-{}",
+            std::process::id(),
+            COUNT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir)?;
+        let script = dir.join("hx");
+        std::fs::write(&script, OPEN_IN_HELIX)?;
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))?;
+        let pipe = dir.join("open");
+        let c_path = std::ffi::CString::new(pipe.as_os_str().as_encoded_bytes())
+            .map_err(std::io::Error::other)?;
+        // SAFETY: a valid, NUL-terminated path.
+        if unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) } != 0 {
+            return Err(std::io::Error::last_os_error());
         }
+        let (tx, opened) = std::sync::mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let reader = (pipe.clone(), stop.clone());
+        let redraw = helix_event::redraw_requester();
+        std::thread::Builder::new()
+            .name("explorer pipe".into())
+            .spawn(move || read_pipe(&reader.0, &reader.1, tx, redraw))?;
+        Ok(Self {
+            dir,
+            pipe,
+            opened,
+            stop,
+        })
     }
-    let gone: Vec<DocumentId> = editor
-        .documents()
-        .filter(|doc| doc.path().is_some_and(|p| p.starts_with(path)))
-        .map(|doc| doc.id())
-        .collect();
-    for id in gone {
-        let _ = editor.close_document(id, true);
-    }
-    Ok(())
 }
 
-/// Whether deleting goes to the trash.
-fn has_trash() -> bool {
-    ["gio", "trash-put"]
-        .iter()
-        .any(|program| helix_stdx::env::which(program).is_ok())
+/// Reads the files the script writes, until `stop`.
+fn read_pipe(pipe: &Path, stop: &AtomicBool, tx: Sender<PathBuf>, redraw: impl Fn()) {
+    loop {
+        // Waits for a writer.
+        let Ok(mut file) = std::fs::File::open(pipe) else {
+            return;
+        };
+        if stop.load(Ordering::Relaxed) {
+            return;
+        }
+        let mut text = String::new();
+        let _ = file.read_to_string(&mut text);
+        for line in text.lines().filter(|line| !line.is_empty()) {
+            if tx.send(PathBuf::from(line)).is_err() {
+                return;
+            }
+        }
+        redraw();
+    }
 }
 
-/// Runs `command` with its arguments' `{dir}` replaced, on its own.
-fn spawn(command: &[String], dir: &Path) -> std::io::Result<()> {
-    let Some((program, args)) = command.split_first() else {
-        return Ok(());
-    };
-    let dir_text = dir.to_string_lossy();
-    std::process::Command::new(program)
-        .args(args.iter().map(|arg| arg.replace("{dir}", &dir_text)))
-        .current_dir(dir)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .map(|_| ())
+impl Drop for Bridge {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        // Wakes the reader waiting for a writer, which then sees `stop`.
+        let _ = std::fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(&self.pipe);
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[derive(Default)]
+pub struct Explorer {
+    terminal: Option<Terminal>,
+    bridge: Option<Bridge>,
+    /// Where yazi is drawn, for the mouse and the cursor.
+    area: Rect,
+    /// yazi couldn't start, or has quit: the editor view lets it go.
+    finished: bool,
+    /// The view and buffer when it took the keys: when they change, the editor has them back.
+    focus_from: Option<(ViewId, DocumentId)>,
 }
 
 impl Explorer {
-    pub fn new(editor: &Editor) -> Self {
-        let root = editor
+    /// Whether it is done (yazi quit or didn't start): the next `space e` starts a new one.
+    pub fn finished(&self) -> bool {
+        self.finished
+    }
+
+    /// Starts yazi in a terminal `area` big.
+    fn start(&mut self, editor: &mut Editor, area: Rect) -> anyhow::Result<()> {
+        let dir = editor
             .explorer
             .root
             .clone()
             .or_else(|| first_file_dir(editor))
             .unwrap_or_else(helix_stdx::env::current_working_dir);
-        let config = editor.config();
-        let git = config
-            .explorer
-            .git
-            .then(|| git::Fetch::start(editor, root.clone()));
-        let tree = Tree::new(root, config.explorer.hidden);
-        let branch = config.explorer.git.then(|| branch(editor, &tree)).flatten();
-        Self {
-            branch,
-            tree,
-            selected: 0,
-            scroll: 0,
-            git,
-            last_refresh: Instant::now(),
-            area: Rect::default(),
-            clipboard: None,
-            followed: None,
-            focus_from: None,
+        let bridge = Bridge::new()?;
+        let configured = editor.config().explorer.command.clone();
+        let (program, mut args) = match configured.split_first() {
+            Some((program, args)) => (PathBuf::from(program), args.to_vec()),
+            None => {
+                let yazi = match bundled_yazi() {
+                    Some(yazi) => yazi,
+                    None => {
+                        let yazi = helix_stdx::env::which("yazi").map_err(|_| {
+                            anyhow::anyhow!("no yazi: `cargo xtask yazi` builds helix's own")
+                        })?;
+                        editor.set_status(
+                            "Using the yazi on PATH: `cargo xtask yazi` installs helix's own",
+                        );
+                        yazi
+                    }
+                };
+                let cwd_file = bridge.dir.join("cwd");
+                (yazi, vec![format!("--cwd-file={}", cwd_file.display())])
+            }
+        };
+        args.push(dir.to_string_lossy().into_owned());
+
+        let script = bridge.dir.join("hx").to_string_lossy().into_owned();
+        // The script first, as `hx`; then the bundled yazi's `ya`, for plugins.
+        let mut path = vec![bridge.dir.clone()];
+        if let Some(bin) = program.parent().filter(|bin| !bin.as_os_str().is_empty()) {
+            path.push(bin.to_path_buf());
         }
+        path.extend(std::env::split_paths(
+            &std::env::var_os("PATH").unwrap_or_default(),
+        ));
+        let env = HashMap::from([
+            (
+                "PATH".to_string(),
+                std::env::join_paths(path)?.to_string_lossy().into_owned(),
+            ),
+            // One column, as `yy` (`YAZI_SOLO=1 yazi`): an init.lua can look at it.
+            ("YAZI_SOLO".to_string(), "1".to_string()),
+            ("EDITOR".to_string(), script.clone()),
+            ("VISUAL".to_string(), script),
+            (
+                "HELIX_EXPLORER_PIPE".to_string(),
+                bridge.pipe.to_string_lossy().into_owned(),
+            ),
+        ]);
+        let terminal = Terminal::spawn(
+            &program.to_string_lossy(),
+            &args,
+            &dir,
+            env,
+            area.width,
+            area.height,
+        )?;
+        self.terminal = Some(terminal);
+        self.bridge = Some(bridge);
+        Ok(())
     }
 
-    fn row(&self) -> Option<&Row> {
-        self.tree.rows().get(self.selected)
-    }
-
-    /// The folder new files go in: the selected folder, or the selected file's.
-    fn target_dir(&self) -> PathBuf {
-        match self.row() {
-            Some(row) if row.entry.is_dir => row.entry.path.clone(),
-            Some(row) => row
-                .entry
-                .path
-                .parent()
-                .map_or_else(|| self.tree.root.clone(), Path::to_path_buf),
-            None => self.tree.root.clone(),
-        }
-    }
-
-    fn select(&mut self, index: usize) {
-        self.selected = index.min(self.tree.rows().len().saturating_sub(1));
-    }
-
-    fn select_path(&mut self, path: &Path) {
-        if let Some(index) = self.tree.reveal(path) {
-            self.selected = index;
-        }
-    }
-
-    /// Reads the folders and git status again, keeping the selected path.
-    fn refresh(&mut self, editor: &Editor) {
-        let selected = self.row().map(|row| row.entry.path.clone());
-        self.tree.refresh();
-        if editor.config().explorer.git {
-            self.git = Some(git::Fetch::start(editor, self.tree.root.clone()));
-            self.branch = branch(editor, &self.tree);
-        }
-        self.last_refresh = Instant::now();
-        match selected.and_then(|path| self.tree.index_of(&path)) {
-            Some(index) => self.selected = index,
-            None => self.select(self.selected),
-        }
-    }
-
-    /// Catches up with the editor before drawing: what commands asked for, the hidden files
-    /// setting, the current buffer (with `follow`), and whether it still has the keys.
+    /// Catches up with yazi and the editor before drawing: files to open, yazi quitting, and
+    /// whether it still has the keys.
     fn sync(&mut self, editor: &mut Editor) {
-        let config = editor.config();
-        if std::mem::take(&mut editor.explorer.refresh)
-            || self.last_refresh.elapsed() >= REFRESH_EVERY
-        {
-            self.refresh(editor);
+        if let Some(bridge) = &self.bridge {
+            let opened: Vec<PathBuf> = bridge.opened.try_iter().collect();
+            for path in opened {
+                match editor.open(&path, Action::Replace) {
+                    Ok(_) => {
+                        editor.explorer.focused = false;
+                        self.focus_from = None;
+                    }
+                    Err(err) => editor.set_error(format!("Can't open {}: {err}", path.display())),
+                }
+            }
         }
-        if let Some(path) = editor.explorer.reveal.take() {
-            self.select_path(&path);
+        if self.terminal.as_ref().is_some_and(Terminal::exited) {
+            // `q`: closed, and next time it starts where yazi was.
+            if let Some(bridge) = &self.bridge {
+                if let Ok(dir) = std::fs::read_to_string(bridge.dir.join("cwd")) {
+                    let dir = PathBuf::from(dir.trim_end());
+                    if dir.is_dir() {
+                        editor.explorer.root = Some(dir);
+                    }
+                }
+            }
+            editor.explorer.open = false;
+            editor.explorer.focused = false;
+            self.finished = true;
+            // This frame still has it: the next gives the views its columns.
+            helix_event::request_redraw();
+            return;
         }
-        self.tree.set_filter(&editor.explorer.filter);
-        self.select(self.selected);
 
         let view = editor.tree.get(editor.tree.focus);
         let here = (view.id, view.doc);
@@ -315,373 +291,70 @@ impl Explorer {
         } else {
             self.focus_from = None;
         }
-
-        if config.explorer.follow {
-            let current = editor
-                .document(view.doc)
-                .and_then(|doc| doc.path().map(Path::to_path_buf));
-            if current != self.followed {
-                if let Some(path) = &current {
-                    self.select_path(path);
-                }
-                self.followed = current;
-            }
-        }
     }
 
-    fn open(&mut self, cx: &mut commands::Context, path: &Path, action: Action) {
-        match cx.editor.open(path, action) {
-            Ok(_) => {
-                cx.editor.explorer.focused = false;
-                self.focus_from = None;
-                self.followed = Some(path.to_path_buf());
-            }
-            Err(err) => cx
-                .editor
-                .set_error(format!("Can't open {}: {err}", path.display())),
-        }
-    }
-
-    /// Enter on a row: a folder opens or closes, a file opens in the current view.
-    fn activate(&mut self, cx: &mut commands::Context, action: Action) {
-        let Some(row) = self.row().cloned() else {
-            return;
-        };
-        if row.entry.is_dir {
-            if row.expanded {
-                self.tree.collapse(&row.entry.path);
-            } else {
-                self.tree.expand(&row.entry.path);
-            }
-        } else {
-            self.open(cx, &row.entry.path, action);
-        }
-    }
-
-    /// The keys, when it has them. Keys it doesn't use go on to the editor (`:`, `space` …).
+    /// The keys, when it has them: all go to yazi but `C-w`, which gives them back to the
+    /// editor and goes on to it (`C-w l` and the rest).
     pub fn handle_key(&mut self, key: KeyEvent, cx: &mut commands::Context) -> bool {
-        let page = (self.area.height / 2).max(1) as usize;
-        let last = self.tree.rows().len().saturating_sub(1);
-        match key {
-            key!('j') | key!(Down) => self.select(self.selected + 1),
-            key!('k') | key!(Up) => self.select(self.selected.saturating_sub(1)),
-            ctrl!('d') | key!(PageDown) => self.select(self.selected + page),
-            ctrl!('u') | key!(PageUp) => self.select(self.selected.saturating_sub(page)),
-            key!('g') | key!(Home) => self.select(0),
-            key!('G') | shift!('G') | key!(End) => self.select(last),
-            key!('h') | key!(Left) => {
-                if let Some(row) = self.row().cloned() {
-                    if row.expanded {
-                        self.tree.collapse(&row.entry.path);
-                    } else if let Some(parent) = row.entry.path.parent() {
-                        if let Some(index) = self.tree.index_of(parent) {
-                            self.selected = index;
-                        }
-                    }
-                }
-            }
-            key!('l') | key!(Right) => match self.row().cloned() {
-                Some(row) if row.entry.is_dir && !row.expanded => self.tree.expand(&row.entry.path),
-                Some(row) if row.entry.is_dir => self.select(self.selected + 1),
-                Some(_) => self.activate(cx, Action::Replace),
-                None => {}
-            },
-            key!(Enter) => self.activate(cx, Action::Replace),
-            key!('v') => self.activate(cx, Action::VerticalSplit),
-            key!('s') => self.activate(cx, Action::HorizontalSplit),
-            key!('a') => self.prompt_new(cx),
-            key!('r') => self.prompt_rename(cx),
-            key!('d') => self.confirm_delete(cx),
-            key!('y') | key!('x') => {
-                if let Some(row) = self.row() {
-                    let cut = key == key!('x');
-                    let path = row.entry.path.clone();
-                    cx.editor.set_status(format!(
-                        "{} {}: p puts it in a folder",
-                        if cut { "Cut" } else { "Copied" },
-                        row.entry.name
-                    ));
-                    self.clipboard = Some((path, cut));
-                }
-            }
-            key!('p') => self.paste(cx),
-            key!('Y') | shift!('Y') => {
-                if let Some(row) = self.row() {
-                    let path = row.entry.path.clone();
-                    let shown = path.strip_prefix(&self.tree.root).unwrap_or(&path);
-                    let text = shown.to_string_lossy().into_owned();
-                    match cx.editor.registers.write('+', vec![text.clone()]) {
-                        Ok(()) => cx.editor.set_status(format!("Copied {text}")),
-                        Err(err) => cx.editor.set_error(err.to_string()),
-                    }
-                }
-            }
-            key!('/') => self.prompt_filter(cx),
-            key!('.') => {
-                let show = !self.tree.show_hidden;
-                self.tree.set_show_hidden(show);
-                cx.editor.set_status(if show {
-                    "Showing hidden files"
-                } else {
-                    "Hiding hidden files"
-                });
-            }
-            key!('R') | shift!('R') => {
-                self.refresh(cx.editor);
-                cx.editor.set_status("Refreshed");
-            }
-            key!('o') => {
-                if let Some(row) = self.row() {
-                    if let Err(err) = spawn(
-                        &[
-                            "xdg-open".into(),
-                            row.entry.path.to_string_lossy().into_owned(),
-                        ],
-                        &self.target_dir(),
-                    ) {
-                        cx.editor.set_error(format!("xdg-open: {err}"));
-                    }
-                }
-            }
-            key!('-') => {
-                let command = cx.editor.config().explorer.external.clone();
-                if let Err(err) = spawn(&command, &self.target_dir()) {
-                    cx.editor.set_error(format!("{}: {err}", command.join(" ")));
-                }
-            }
-            key!(Esc) => {
-                if !cx.editor.explorer.filter.is_empty() {
-                    cx.editor.explorer.filter.clear();
-                } else {
-                    cx.editor.explorer.focused = false;
-                }
-            }
-            key!('q') => {
-                cx.editor.explorer.open = false;
-                cx.editor.explorer.focused = false;
-            }
-            _ => return false,
+        if key == ctrl!('w') {
+            cx.editor.explorer.focused = false;
+            return false;
+        }
+        if let Some(terminal) = &self.terminal {
+            terminal.key(key);
         }
         true
     }
 
-    fn push_prompt(cx: &mut commands::Context, prompt: Prompt) {
-        cx.callback
-            .push(Box::new(move |compositor: &mut Compositor, _| {
-                compositor.push(Box::new(prompt));
-            }));
-    }
-
-    fn prompt_new(&mut self, cx: &mut commands::Context) {
-        let dir = self.target_dir();
-        let shown = dir
-            .strip_prefix(&self.tree.root)
-            .unwrap_or(&dir)
-            .display()
-            .to_string();
-        let label = if shown.is_empty() {
-            "new (end with / for a folder): ".to_string()
-        } else {
-            format!("new in {shown}/: ")
-        };
-        let prompt = Prompt::new(
-            label.into(),
-            None,
-            |_, _| Vec::new(),
-            move |cx, input, event| {
-                if event != PromptEvent::Validate || input.trim().is_empty() {
-                    return;
-                }
-                let path = dir.join(input.trim());
-                let created = if input.ends_with('/') {
-                    std::fs::create_dir_all(&path)
-                } else {
-                    path.parent()
-                        .map_or(Ok(()), std::fs::create_dir_all)
-                        .and_then(|()| std::fs::File::create_new(&path).map(|_| ()))
-                };
-                match created {
-                    Ok(()) => {
-                        cx.editor.explorer.refresh = true;
-                        cx.editor.explorer.reveal = Some(path.clone());
-                        if !input.ends_with('/') {
-                            if let Err(err) = cx.editor.open(&path, Action::Replace) {
-                                cx.editor.set_error(err.to_string());
-                            } else {
-                                cx.editor.explorer.focused = false;
-                            }
-                        }
-                    }
-                    Err(err) => cx
-                        .editor
-                        .set_error(format!("Can't create {}: {err}", path.display())),
-                }
-            },
-        );
-        Self::push_prompt(cx, prompt);
-    }
-
-    fn prompt_rename(&mut self, cx: &mut commands::Context) {
-        let Some(row) = self.row().cloned() else {
-            return;
-        };
-        let from = row.entry.path.clone();
-        let parent = from.parent().map(Path::to_path_buf).unwrap_or_default();
-        let prompt = Prompt::new(
-            "rename: ".into(),
-            None,
-            |_, _| Vec::new(),
-            move |cx, input, event| {
-                if event != PromptEvent::Validate || input.trim().is_empty() {
-                    return;
-                }
-                let to = parent.join(input.trim());
-                if to.exists() {
-                    cx.editor
-                        .set_error(format!("{} already exists", to.display()));
-                    return;
-                }
-                match move_path(cx.editor, &from, &to) {
-                    Ok(()) => {
-                        cx.editor.explorer.refresh = true;
-                        cx.editor.explorer.reveal = Some(to);
-                    }
-                    Err(err) => cx.editor.set_error(format!("Can't rename: {err}")),
-                }
-            },
-        )
-        .with_line(row.entry.name.clone(), cx.editor);
-        Self::push_prompt(cx, prompt);
-    }
-
-    fn prompt_filter(&mut self, cx: &mut commands::Context) {
-        let prompt = Prompt::new(
-            "filter: ".into(),
-            None,
-            |_, _| Vec::new(),
-            |cx, input, event| match event {
-                PromptEvent::Update | PromptEvent::Validate => {
-                    cx.editor.explorer.filter = input.to_string();
-                }
-                PromptEvent::Abort => cx.editor.explorer.filter.clear(),
-            },
-        )
-        .with_line(cx.editor.explorer.filter.clone(), cx.editor);
-        Self::push_prompt(cx, prompt);
-    }
-
-    fn confirm_delete(&mut self, cx: &mut commands::Context) {
-        let Some(row) = self.row().cloned() else {
-            return;
-        };
-        let path = row.entry.path.clone();
-        let what = if row.entry.is_dir { "folder" } else { "file" };
-        let lines = vec![if cx.editor.config().explorer.trash && has_trash() {
-            format!("The {what} goes to the trash.")
-        } else {
-            format!("The {what} is deleted for good.")
-        }];
-        let card = Confirm::new(
-            "explorer-delete",
-            format!("Delete {}?", row.entry.name),
-            lines,
-            vec![
-                Choice::new(
-                    'y',
-                    "Delete",
-                    move |cx: &mut compositor::Context| match delete(cx.editor, &path) {
-                        Ok(()) => cx.editor.explorer.refresh = true,
-                        Err(err) => cx.editor.set_error(format!("Can't delete: {err}")),
-                    },
-                ),
-                Choice::cancel('n', "Keep"),
-            ],
-        );
-        cx.callback
-            .push(Box::new(move |compositor: &mut Compositor, _| {
-                compositor.push(Box::new(card));
-            }));
-    }
-
-    fn paste(&mut self, cx: &mut commands::Context) {
-        let Some((from, cut)) = self.clipboard.clone() else {
-            cx.editor.set_status("Nothing copied: y copies, x cuts");
-            return;
-        };
-        let dir = self.target_dir();
-        if cut && dir.starts_with(&from) {
-            cx.editor.set_error("Can't move a folder into itself");
-            return;
-        }
-        let name = from
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let to = free_name(&dir, &name);
-        let result = if cut {
-            move_path(cx.editor, &from, &to)
-        } else {
-            copy_recursively(&from, &to).map_err(Into::into)
-        };
-        match result {
-            Ok(()) => {
-                if cut {
-                    self.clipboard = None;
-                }
-                self.refresh(cx.editor);
-                self.select_path(&to);
-            }
-            Err(err) => cx.editor.set_error(format!("Can't paste: {err}")),
+    pub fn handle_paste(&mut self, text: &str) {
+        if let Some(terminal) = &self.terminal {
+            terminal.paste(text);
         }
     }
 
     pub fn handle_mouse(&mut self, event: &MouseEvent, cx: &mut commands::Context) -> bool {
-        let inside = self.area.x <= event.column
-            && event.column < self.area.right()
-            && self.area.y <= event.row
-            && event.row < self.area.bottom();
+        let area = self.area;
+        let inside = area.x <= event.column
+            && event.column < area.right()
+            && area.y <= event.row
+            && event.row < area.bottom();
         if !inside {
+            // A click in the editor gives it the keys.
+            if matches!(event.kind, MouseEventKind::Down(MouseButton::Left)) {
+                cx.editor.explorer.focused = false;
+            }
             return false;
         }
-        match event.kind {
-            MouseEventKind::ScrollDown => {
-                let max = self.tree.rows().len().saturating_sub(1);
-                self.scroll = (self.scroll + 3).min(max);
-            }
-            MouseEventKind::ScrollUp => self.scroll = self.scroll.saturating_sub(3),
-            MouseEventKind::Down(MouseButton::Left) => {
-                cx.editor.explorer.focused = true;
-                // Below the header row.
-                let Some(row) = (event.row - self.area.y).checked_sub(1) else {
-                    return true;
-                };
-                let index = self.scroll + row as usize;
-                if index < self.tree.rows().len() {
-                    self.selected = index;
-                    self.activate(cx, Action::Replace);
-                }
-            }
-            _ => {}
+        if matches!(event.kind, MouseEventKind::Down(_)) {
+            cx.editor.explorer.focused = true;
+        }
+        if let Some(terminal) = &self.terminal {
+            terminal.mouse(event, event.column - area.x, event.row - area.y);
         }
         true
     }
 
+    /// Where the cursor is, when yazi shows one (in its prompts) and has the keys.
+    pub fn cursor(&self, editor: &Editor) -> (Option<Position>, CursorKind) {
+        match &self.terminal {
+            Some(terminal) if editor.explorer.focused => terminal.cursor(self.area),
+            _ => (None, CursorKind::Hidden),
+        }
+    }
+
     /// Draws it in `area` (its whole column, from the top to the statusline's row).
     pub fn render(&mut self, area: Rect, surface: &mut Surface, editor: &mut Editor) {
-        self.sync(editor);
-        self.area = area;
         let theme = &editor.theme;
-        let config = editor.config();
-        let focused = editor.explorer.focused;
         let background = theme
             .try_get_exact("ui.sidebar")
             .unwrap_or_else(|| theme.get("ui.background"));
+        let text = background.patch(theme.get("ui.text"));
         surface.clear_with(area, background);
         if area.height < 2 || area.width < 4 {
             return;
         }
         // A line between it and the views, as between splits.
-        let edge = match config.explorer.position {
+        let edge = match editor.config().explorer.position {
             ExplorerPosition::Left => area.right() - 1,
             ExplorerPosition::Right => area.x,
         };
@@ -689,203 +362,26 @@ impl Explorer {
         for y in area.top()..area.bottom() {
             surface.set_stringn(edge, y, "│", 1, line_style);
         }
-        let area = match config.explorer.position {
+        let area = match editor.config().explorer.position {
             ExplorerPosition::Left => area.clip_right(1),
             ExplorerPosition::Right => area.clip_left(1),
         };
         self.area = area;
-        let text = background.patch(theme.get("ui.text"));
-        // Faded by color: terminals don't all draw the dim attribute.
-        // Without a background, so the selected and current rows' backgrounds show through.
-        let faded = Style {
-            bg: None,
-            ..fade(text)
-        };
-        let dim = faded;
-        let guide = Style {
-            bg: None,
-            ..frame::rule_style(theme, background)
-        };
-        let accent = frame::accent_color(theme);
-        let nerd = config.explorer.icons;
-        let inner = Rect::new(
-            area.x + 1,
-            area.y,
-            area.width.saturating_sub(2),
-            area.height,
-        );
 
-        // -- Header: the folder and its branch.
-        let root_name = self
-            .tree
-            .root
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| self.tree.root.display().to_string());
-        let mut x = inner.x;
-        if nerd {
-            let folder = icons::icon(&root_name, true, true);
-            x = surface
-                .set_stringn(x, area.y, folder.0, 2, text.fg(icons::color(folder)))
-                .0
-                + 1;
+        if self.terminal.is_none() && !self.finished {
+            if let Err(err) = self.start(editor, area) {
+                editor.set_error(format!("The explorer can't start: {err}"));
+                editor.explorer.open = false;
+                editor.explorer.focused = false;
+                self.finished = true;
+                helix_event::request_redraw();
+                return;
+            }
         }
-        x = surface
-            .set_stringn(
-                x,
-                area.y,
-                &root_name.to_uppercase(),
-                inner.right().saturating_sub(x) as usize,
-                text.add_modifier(Modifier::BOLD),
-            )
-            .0;
-        if let Some(branch) = &self.branch {
-            let label = if nerd {
-                format!("  \u{e725} {branch}")
-            } else {
-                format!("  {branch}")
-            };
-            surface.set_stringn(
-                x,
-                area.y,
-                &label,
-                inner.right().saturating_sub(x) as usize,
-                dim,
-            );
-        }
-
-        // -- The bottom row: the filter, or what's copied.
-        let footer = if !self.tree.filter().is_empty() {
-            Some(format!("/ {}", self.tree.filter()))
-        } else {
-            self.clipboard.as_ref().map(|(path, cut)| {
-                let name = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                format!("{} {name}", if *cut { "cut:" } else { "copied:" })
-            })
-        };
-        let rows_area = Rect::new(
-            area.x,
-            area.y + 1,
-            area.width,
-            area.height.saturating_sub(1 + footer.is_some() as u16),
-        );
-        if let Some(footer) = &footer {
-            let style = accent.map_or(text, |color| text.fg(color));
-            surface.set_stringn(
-                inner.x,
-                area.bottom() - 1,
-                footer,
-                inner.width as usize,
-                style,
-            );
-        }
-
-        // -- The rows.
-        let height = rows_area.height as usize;
-        if self.selected < self.scroll {
-            self.scroll = self.selected;
-        } else if height > 0 && self.selected >= self.scroll + height {
-            self.scroll = self.selected + 1 - height;
-        }
-        self.scroll = self
-            .scroll
-            .min(self.tree.rows().len().saturating_sub(height.max(1)).max(0));
-        let current = editor
-            .document(editor.tree.get(editor.tree.focus).doc)
-            .and_then(|doc| doc.path().map(Path::to_path_buf));
-        let statuses = self.git.as_mut().map(|git| git.statuses());
-        let selected_style = background.patch(theme.get("ui.menu.selected"));
-        let current_style = background.patch(theme.get("ui.cursorline.primary"));
-        for (i, row) in self
-            .tree
-            .rows()
-            .iter()
-            .enumerate()
-            .skip(self.scroll)
-            .take(height)
-        {
-            let y = rows_area.y + (i - self.scroll) as u16;
-            let line = Rect::new(area.x, y, area.width, 1);
-            let is_current = current.as_deref() == Some(row.entry.path.as_path());
-            if focused && i == self.selected {
-                frame::selection_bar(surface, line, selected_style, accent);
-            } else if is_current {
-                surface.set_style(line, current_style);
-            }
-            let mut x = inner.x;
-            for _ in 0..row.depth {
-                surface.set_stringn(x, y, "│ ", 2, guide);
-                x += 2;
-            }
-            let room = |x: u16| inner.right().saturating_sub(x) as usize;
-            if row.entry.is_dir {
-                let chevron = match (nerd, row.expanded) {
-                    (true, true) => "\u{f078} ",
-                    (true, false) => "\u{f054} ",
-                    (false, true) => "▾ ",
-                    (false, false) => "▸ ",
-                };
-                x = surface.set_stringn(x, y, chevron, room(x), dim).0;
-            } else {
-                x += 2;
-            }
-            if nerd {
-                let icon = icons::icon(&row.entry.name, row.entry.is_dir, row.expanded);
-                let mut style = Style::default().fg(icons::color(icon));
-                if row.entry.ignored {
-                    style = faded;
-                }
-                x = surface.set_stringn(x, y, icon.0, room(x), style).0;
-                x += 1;
-            }
-            let status = statuses.as_ref().and_then(|statuses| {
-                if row.entry.is_dir {
-                    statuses.folder(&row.entry.path)
-                } else {
-                    statuses.file(&row.entry.path)
-                }
-            });
-            // The theme's text color, not the terminal's own.
-            let mut name_style = Style { bg: None, ..text };
-            if let Some(color) = status.and_then(|status| theme.get(status.scope()).fg) {
-                name_style = name_style.fg(color);
-            }
-            if row.entry.ignored {
-                name_style = faded;
-            }
-            if is_current {
-                name_style = name_style.add_modifier(Modifier::BOLD);
-            }
-            // On the selection, its own text color: a git color on it can be unreadable.
-            let on_selection = focused && i == self.selected && selected_style.fg.is_some();
-            if on_selection {
-                name_style.fg = selected_style.fg;
-            }
-            // The status at the right edge: a letter for files, a dot for folders.
-            let mark = status.map(|status| {
-                if row.entry.is_dir {
-                    "●"
-                } else {
-                    status.letter()
-                }
-            });
-            let mark_width = mark.map_or(0, |mark| mark.width() as u16 + 1);
-            let name_room = inner.right().saturating_sub(x + mark_width) as usize;
-            let name = frame::fit(&row.entry.name, name_room);
-            surface.set_stringn(x, y, &name, name_room, name_style);
-            if let (Some(mark), Some(status)) = (mark, status) {
-                let mut style = Style::default();
-                if let Some(color) = theme.get(status.scope()).fg {
-                    style = style.fg(color);
-                }
-                if on_selection {
-                    style.fg = selected_style.fg;
-                }
-                surface.set_string(inner.right() - mark.width() as u16, y, mark, style);
-            }
+        self.sync(editor);
+        if let Some(terminal) = &mut self.terminal {
+            terminal.resize(area.width, area.height);
+            terminal.render(area, surface, text);
         }
     }
 }
@@ -931,29 +427,4 @@ pub fn focus_across(editor: &mut Editor, toward: ExplorerPosition) -> bool {
         return true;
     }
     false
-}
-
-#[cfg(test)]
-mod test {
-    use super::*;
-
-    #[test]
-    fn a_pasted_copy_gets_a_free_name() {
-        let dir = tempfile::tempdir().unwrap();
-        assert_eq!(dir.path().join("cart.rs"), free_name(dir.path(), "cart.rs"));
-        std::fs::write(dir.path().join("cart.rs"), "").unwrap();
-        assert_eq!(
-            dir.path().join("cart copy.rs"),
-            free_name(dir.path(), "cart.rs")
-        );
-        std::fs::write(dir.path().join("cart copy.rs"), "").unwrap();
-        assert_eq!(
-            dir.path().join("cart copy 2.rs"),
-            free_name(dir.path(), "cart.rs")
-        );
-        assert_eq!(
-            dir.path().join("Makefile"),
-            free_name(dir.path(), "Makefile")
-        );
-    }
 }

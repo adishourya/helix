@@ -339,10 +339,16 @@ Note that the ignore files consulted by the file explorer when `ignore` is set t
 
 ### `[editor.explorer]` Section
 
-The file explorer sidebar, opened with `space e` (the file explorer picker is on `space E`).
-It shows the folder of the first file helix opened (the working directory if there was none),
-and sits beside the views, on the left or the right, and isn't a split or a buffer: it never
-shows in the bufferline, there's only ever one, and it goes when the last view closes.
+The file explorer sidebar, opened with `space e` (the file explorer picker is on `space E`), is
+[yazi](https://yazi-rs.github.io) running in a terminal inside helix. It starts in the folder of
+the first file helix opened (the working directory if there was none), and sits beside the
+views, on the left or the right. It isn't a split or a buffer: it never shows in the bufferline,
+there's only ever one, and it goes when the last view closes.
+
+It is the yazi that comes with helix, at the version helix pins: `cargo xtask yazi` builds it
+and installs it in helix's data folder (`~/.local/share/helix/yazi/bin` on Linux), and helix
+always runs that one. If it isn't there, helix uses the `yazi` on `PATH` and says so. Your own
+yazi config (`~/.config/yazi`) applies, plugins and theme included; pictures aren't previewed.
 
 ```toml
 [editor.explorer]
@@ -354,35 +360,19 @@ width = 36
 |--|--|---------|
 | `position` | `"left"` or `"right"` of the views | `"left"` |
 | `width` | Its width in columns, at most half the screen | `32` |
-| `icons` | [Nerd Font](https://www.nerdfonts.com) icons for files and folders | `true` |
-| `git` | Color names by git status (modified, untracked, conflict …) and mark it on the right; folders show a dot when something inside changed. The branch is in the header | `true` |
-| `hidden` | Show hidden files (`.` toggles them) | `false` |
-| `follow` | Reveal the current buffer's file when it changes | `true` |
-| `external` | The program `-` runs in the selected folder, `{dir}` replaced with it | `["rex-float", "yazi", "{dir}"]` |
-| `trash` | `d` moves to the trash with `gio trash` or `trash-put` when there is one; `false` deletes | `true` |
+| `command` | Another program to run instead, with its arguments; the folder is added at the end | `[]` (helix's yazi) |
 
 When the explorer has the keys (after `space e`, a click in it, or `C-w h`/`C-w l` from the
-split next to it):
+split next to it), they all go to yazi, except:
 
 | Key | Action |
 |--|--|
-| `j` `k`, `C-d` `C-u`, `g` `G` | Move |
-| `l` `h` | Open or close a folder (`l` on a file opens it; `h` goes to the parent) |
-| `Enter`, `v`, `s` | Open the file here, in a vertical split, in a horizontal split |
-| `a` | New file in the selected folder; end the name with `/` for a folder |
-| `r` | Rename: open buffers and language servers follow, a folder's buffers too |
-| `d` | Delete, after a card asks |
-| `y` `x` `p` | Copy, cut, paste into the selected folder (a copy beside its original is named `… copy`) |
-| `Y` | Copy the path, relative to the root, to the clipboard |
-| `/` | Filter by name (folders with matches stay); `Esc` clears it |
-| `.` | Show or hide hidden files |
-| `R` | Read the folders and git status again (also every few seconds) |
-| `o` | Open with the system's app (`xdg-open`) |
-| `-` | Run `external` (yazi) in the folder |
-| `Esc` | Give the keys back to the editor |
-| `q` | Close the explorer |
+| `C-w` | Give the keys back to the editor, and start a window command (`C-w l` moves to the split beside it) |
 
-Keys it doesn't use go to the editor, so `:`, `space` and the rest work as usual.
+Opening a file in yazi (`Enter` or `o` on a text file, as yazi opens files with `$EDITOR`) opens
+it in helix, in the view beside the sidebar, and gives the keys back. `q` in yazi closes the
+sidebar; the next `space e` starts where yazi was. A click in the views also gives them the
+keys.
 
 ### `[editor.buffer-picker]` Section
 
