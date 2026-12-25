@@ -31,6 +31,7 @@ mod test {
     mod notebook;
     #[cfg(unix)]
     mod notebook_kernel;
+    mod palette;
     mod popups;
     mod quit_card;
     mod replace;

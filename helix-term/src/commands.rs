@@ -2,6 +2,7 @@ pub(crate) mod code_lens;
 pub(crate) mod dap;
 pub(crate) mod lsp;
 pub(crate) mod notebook;
+pub(crate) mod palette;
 pub mod replace;
 pub(crate) mod syntax;
 pub(crate) mod typed;
@@ -3708,64 +3709,102 @@ pub fn command_palette(cx: &mut Context) {
                         doc: cmd.doc.to_owned(),
                     }),
             );
+            let items = palette::items(commands);
+            let theme = &cx.editor.theme;
+            let data = palette::Data {
+                keymap,
+                group_style: theme
+                    .try_get("ui.text.inactive")
+                    .unwrap_or_else(|| theme.get("comment")),
+            };
 
             let columns = [
-                ui::PickerColumn::new("name", |item, _| match item {
-                    MappableCommand::Typable { name, .. } => format!(":{name}").into(),
-                    MappableCommand::Static { name, .. } => (*name).into(),
-                    MappableCommand::Macro { .. } => {
-                        unreachable!("macros aren't included in the command palette")
-                    }
-                }),
-                ui::PickerColumn::new(
-                    "bindings",
-                    |item: &MappableCommand, keymap: &crate::keymap::ReverseKeymap| {
-                        keymap
-                            .get(item.name())
-                            .map(|bindings| {
-                                bindings.iter().fold(String::new(), |mut acc, bind| {
-                                    if !acc.is_empty() {
-                                        acc.push(' ');
-                                    }
-                                    for key in bind {
-                                        acc.push_str(&key.key_sequence_format());
-                                    }
-                                    acc
-                                })
+                ui::PickerColumn::new("group", |item: &palette::Item, data: &palette::Data| {
+                    tui::text::Span::styled(item.group, data.group_style).into()
+                })
+                // Matched through `find`, so its style isn't redrawn by the match highlighting.
+                .without_filtering(),
+                ui::PickerColumn::new("command", |item: &palette::Item, _| item.name().into()),
+                ui::PickerColumn::new("keys", |item: &palette::Item, data: &palette::Data| {
+                    data.keymap
+                        .get(item.command.name())
+                        .map(|bindings| {
+                            bindings.iter().fold(String::new(), |mut acc, bind| {
+                                if !acc.is_empty() {
+                                    acc.push(' ');
+                                }
+                                for key in bind {
+                                    acc.push_str(&key.key_sequence_format());
+                                }
+                                acc
                             })
-                            .unwrap_or_default()
-                            .into()
-                    },
-                ),
-                ui::PickerColumn::new("doc", |item: &MappableCommand, _| item.doc().into()),
+                        })
+                        .unwrap_or_default()
+                        .into()
+                }),
+                ui::PickerColumn::new("doc", |item: &palette::Item, _| {
+                    item.command.doc().lines().next().unwrap_or_default().into()
+                })
+                .without_filtering(),
+                // What typing matches, in any order: `git stage`, `close buffer`.
+                ui::PickerColumn::hidden_matching("find", |item: &palette::Item, _| {
+                    item.search().into()
+                }),
             ];
+            let find_column = columns.len() - 1;
 
-            let picker = Picker::new(columns, 0, commands, keymap, move |cx, command, _action| {
-                let mut ctx = Context {
-                    register,
-                    count,
-                    editor: cx.editor,
-                    callback: Vec::new(),
-                    on_next_key_callback: None,
-                    jobs: cx.jobs,
-                };
-                let focus = view!(ctx.editor).id;
-
-                command.execute(&mut ctx);
-
-                if ctx.editor.tree.contains(focus) {
-                    let config = ctx.editor.config();
-                    let mode = ctx.editor.mode();
-                    let view = view_mut!(ctx.editor, focus);
-                    let doc = doc_mut!(ctx.editor, &view.doc);
-
-                    view.ensure_cursor_in_view(doc, config.scrolloff);
-
-                    if mode != Mode::Insert {
-                        doc.append_changes_to_history(view);
+            let picker = Picker::new(
+                columns,
+                find_column,
+                items,
+                data,
+                move |cx, item, _action| {
+                    // A typed command that needs arguments: the command line, its name typed in.
+                    if let MappableCommand::Typable { name, .. } = &item.command {
+                        let needs_args = typed::TYPABLE_COMMAND_MAP
+                            .get(name.as_str())
+                            .is_some_and(|command| command.signature.positionals.0 > 0);
+                        if needs_args {
+                            let line = format!("{name} ");
+                            let callback = async move {
+                                let call: job::Callback = Callback::EditorCompositor(Box::new(
+                                    move |editor: &mut Editor, compositor: &mut Compositor| {
+                                        let prompt = typed::command_prompt(editor, register, line);
+                                        compositor.push(Box::new(prompt));
+                                    },
+                                ));
+                                Ok(call)
+                            };
+                            cx.jobs.callback(callback);
+                            return;
+                        }
                     }
-                }
-            });
+                    let mut ctx = Context {
+                        register,
+                        count,
+                        editor: cx.editor,
+                        callback: Vec::new(),
+                        on_next_key_callback: None,
+                        jobs: cx.jobs,
+                    };
+                    let focus = view!(ctx.editor).id;
+
+                    item.command.execute(&mut ctx);
+
+                    if ctx.editor.tree.contains(focus) {
+                        let config = ctx.editor.config();
+                        let mode = ctx.editor.mode();
+                        let view = view_mut!(ctx.editor, focus);
+                        let doc = doc_mut!(ctx.editor, &view.doc);
+
+                        view.ensure_cursor_in_view(doc, config.scrolloff);
+
+                        if mode != Mode::Insert {
+                            doc.append_changes_to_history(view);
+                        }
+                    }
+                },
+            );
             compositor.push(Box::new(overlaid(picker)));
         },
     ));

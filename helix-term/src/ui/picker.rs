@@ -223,6 +223,16 @@ impl<T, D> Column<T, D> {
         }
     }
 
+    /// A column which isn't drawn but which typing matches: put it last.
+    pub fn hidden_matching(name: impl Into<Arc<str>>, format: ColumnFormatFn<T, D>) -> Self {
+        Self {
+            name: name.into(),
+            format,
+            filter: true,
+            hidden: true,
+        }
+    }
+
     pub fn without_filtering(mut self) -> Self {
         self.filter = false;
         self

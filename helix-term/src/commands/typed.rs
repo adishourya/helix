@@ -4515,8 +4515,13 @@ pub(super) fn execute_command(
 
 #[allow(clippy::unnecessary_unwrap)]
 pub(super) fn command_mode(cx: &mut Context) {
-    // Keep the register selected before `:` (as in `"a:yank-join`) for the typed command.
-    let register = cx.register;
+    let prompt = command_prompt(cx.editor, cx.register, String::new());
+    cx.push_layer(Box::new(prompt));
+}
+
+/// The command line, with `line` typed in it (`set-option ` from the palette, for one).
+/// `register` is the one selected before `:` (as in `"a:yank-join`), for the typed command.
+pub(super) fn command_prompt(editor: &Editor, register: Option<char>, line: String) -> Prompt {
     let mut prompt = Prompt::new(
         ":".into(),
         Some(':'),
@@ -4532,10 +4537,10 @@ pub(super) fn command_mode(cx: &mut Context) {
     );
 
     // taken from https://github.com/helix-editor/helix/pull/12204/files by nik-rev
-    if cx.editor.config().statusline.merge_with_commandline {
+    if editor.config().statusline.merge_with_commandline {
         // command line prompt has the same background as the statusline when
         // the statusline and the command line are merged
-        prompt.background = Some(cx.editor.theme.get("ui.statusline"))
+        prompt.background = Some(editor.theme.get("ui.statusline"))
     }
     prompt.doc_fn = Box::new(command_line_doc);
     // In the palette (`editor.fancy`): the first line of each command's doc beside its name.
@@ -4547,9 +4552,8 @@ pub(super) fn command_mode(cx: &mut Context) {
         command.doc.lines().next().map(Cow::Borrowed)
     });
 
-    // Calculate initial completion
-    prompt.recalculate_completion(cx.editor);
-    cx.push_layer(Box::new(prompt));
+    prompt.set_line(line, editor);
+    prompt
 }
 
 fn command_line_doc(input: &str) -> Option<Cow<'_, str>> {
