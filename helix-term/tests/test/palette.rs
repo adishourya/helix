@@ -183,3 +183,26 @@ async fn a_command_runs_from_the_short_palette() -> anyhow::Result<()> {
     )
     .await
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_short_palettes_cursor_is_in_its_input() -> anyhow::Result<()> {
+    let mut app = helpers::AppBuilder::new()
+        .with_config(test_config())
+        .build()?;
+    test_key_sequence(
+        &mut app,
+        Some("=git"),
+        Some(&|app| {
+            let lines = screen_lines(app);
+            let cursor = app.screen_cursor().expect("a cursor");
+            // on the input's row, right after what was typed
+            let row = &lines[cursor.row];
+            assert!(row.contains("git") && row.contains("/37"), "{row:?}");
+            let typed_end = row.find("git").unwrap() + "git".len();
+            let col = row[..typed_end].chars().count();
+            assert_eq!(col, cursor.col, "{row:?} {cursor:?}");
+        }),
+        false,
+    )
+    .await
+}

@@ -267,6 +267,13 @@ impl Application {
         self.terminal.backend().buffer()
     }
 
+    /// Where the cursor is on the screen, as the last frame put it, for tests.
+    #[cfg(feature = "integration")]
+    pub fn screen_cursor(&self) -> Option<helix_core::Position> {
+        let area = self.screen().area;
+        self.compositor.cursor(area, &self.editor).0
+    }
+
     /// The escape sequences written as they are since last asked, for tests.
     #[cfg(feature = "integration")]
     pub fn take_terminal_raw(&mut self) -> Vec<u8> {

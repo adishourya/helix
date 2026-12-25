@@ -299,6 +299,8 @@ pub struct Picker<T: 'static + Send + Sync, D: 'static> {
     /// need and as tall as its matches (at most [`COMPACT_ROWS`]), without a header. Not
     /// wrapped in an overlay: it places itself.
     compact: bool,
+    /// Where a compact picker last drew its input (after the icon), for the cursor.
+    compact_input: Rect,
 }
 
 /// The most rows a compact picker shows at once.
@@ -435,6 +437,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             preview_height: 0,
             preview_scroll_cursor: 0,
             compact: false,
+            compact_input: Rect::default(),
         }
     }
 
@@ -879,6 +882,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             surface.set_stringn(line_area.x, line_area.y, icon, 2, accent);
             line_area = line_area
                 .clip_left(helix_core::unicode::width::UnicodeWidthStr::width(icon) as u16);
+            self.compact_input = line_area;
         }
 
         // render the prompt first since it will clear its background
@@ -1379,6 +1383,8 @@ impl<I: 'static + Send + Sync, D: 'static + Send + Sync> Component for Picker<I,
         if self.compact {
             self.matcher.tick(10);
             let area = self.compact_area(area, cx.editor);
+            // The card's edges, the input and the line under it: the rest are rows.
+            self.completion_height = area.height.saturating_sub(4);
             self.render_picker(area, surface, cx);
             return;
         }
@@ -1535,6 +1541,10 @@ impl<I: 'static + Send + Sync, D: 'static + Send + Sync> Component for Picker<I,
     }
 
     fn cursor(&self, area: Rect, editor: &Editor) -> (Option<Position>, CursorKind) {
+        // Compact: in its card, after the icon (where it was last drawn).
+        if self.compact {
+            return self.prompt.cursor(self.compact_input, editor);
+        }
         let (picker_area, _) = self.layout(area);
         let area = Block::bordered()
             .inner(picker_area)
@@ -1545,6 +1555,10 @@ impl<I: 'static + Send + Sync, D: 'static + Send + Sync> Component for Picker<I,
     }
 
     fn required_size(&mut self, (width, height): (u16, u16)) -> Option<(u16, u16)> {
+        if self.compact {
+            // It places itself, and keeps its own row count (see `render`).
+            return Some((width, height));
+        }
         let (picker_area, preview_area) = self.layout(Rect::new(0, 0, width, height));
         self.completion_height = picker_area.height.saturating_sub(4 + self.header_height());
         // Inside the preview's border.
