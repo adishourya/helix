@@ -13,6 +13,19 @@ pub struct Info {
     pub width: u16,
     /// Body height.
     pub height: u16,
+    /// The rows of a key info box, for drawing them as key caps (`editor.fancy`). Empty for
+    /// other boxes, which show `text`.
+    pub entries: Vec<InfoEntry>,
+    /// The keys pressed so far, for the title of a key info box (`editor.fancy`).
+    pub breadcrumb: Vec<String>,
+}
+
+/// A row of a key info box: the keys, what they do, and whether they lead to more keys.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InfoEntry {
+    pub keys: Vec<String>,
+    pub desc: String,
+    pub group: bool,
 }
 
 impl Info {
@@ -29,6 +42,8 @@ impl Info {
                 width: title.len() as u16,
                 text: "".to_string(),
                 title,
+                entries: Vec::new(),
+                breadcrumb: Vec::new(),
             };
         }
 
@@ -54,6 +69,8 @@ impl Info {
             width: text.lines().map(|l| l.width()).max().unwrap() as u16,
             height: body.len() as u16,
             text,
+            entries: Vec::new(),
+            breadcrumb: Vec::new(),
         }
     }
 

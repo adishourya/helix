@@ -381,7 +381,8 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             None,
             ui::completers::none,
             |_editor: &mut Context, _pattern: &str, _event: PromptEvent| {},
-        );
+        )
+        .embedded();
 
         let widths = columns
             .iter()
@@ -762,14 +763,23 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
         // -- Render the frame:
         // clear area
         let background = cx.editor.theme.get("ui.background");
-        surface.clear_with(area, background);
+        let fancy = cx.editor.config().fancy;
+        let card = super::frame::card_style(&cx.editor.theme, background);
+        let inner = if fancy {
+            self.prompt.background = Some(card);
+            let shadow = cx.editor.config().popup.shadow;
+            super::frame::card(surface, area, card, &cx.editor.theme, shadow)
+        } else {
+            surface.clear_with(area, background);
 
-        const BLOCK: Block<'_> = Block::bordered();
+            const BLOCK: Block<'_> = Block::bordered();
 
-        // calculate the inner area inside the box
-        let inner = BLOCK.inner(area);
+            // calculate the inner area inside the box
+            let inner = BLOCK.inner(area);
 
-        BLOCK.render(area, surface);
+            BLOCK.render(area, surface);
+            inner
+        };
 
         // -- Render the input bar:
 
@@ -799,11 +809,16 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
         );
 
         // -- Separator
-        let sep_style = cx.editor.theme.get("ui.background.separator");
-        let borders = BorderType::line_symbols(BorderType::Plain);
-        for x in inner.left()..inner.right() {
-            if let Some(cell) = surface.get_mut(x, inner.y + 1) {
-                cell.set_symbol(borders.horizontal).set_style(sep_style);
+        if fancy {
+            let rule = super::frame::rule_style(&cx.editor.theme, card);
+            super::frame::rule(surface, inner.clip_top(1).with_height(1), rule);
+        } else {
+            let sep_style = cx.editor.theme.get("ui.background.separator");
+            let borders = BorderType::line_symbols(BorderType::Plain);
+            for x in inner.left()..inner.right() {
+                if let Some(cell) = surface.get_mut(x, inner.y + 1) {
+                    cell.set_symbol(borders.horizontal).set_style(sep_style);
+                }
             }
         }
 
@@ -975,16 +990,24 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
         let background = cx.editor.theme.get("ui.background");
         let text = cx.editor.theme.get("ui.text");
         let directory = cx.editor.theme.get("ui.text.directory");
-        surface.clear_with(area, background);
+        let inner = if cx.editor.config().fancy {
+            let card = super::frame::card_style(&cx.editor.theme, background);
+            let shadow = cx.editor.config().popup.shadow;
+            super::frame::card(surface, area, card, &cx.editor.theme, shadow)
+                .inner(Margin::horizontal(1))
+        } else {
+            surface.clear_with(area, background);
 
-        const BLOCK: Block<'_> = Block::bordered();
+            const BLOCK: Block<'_> = Block::bordered();
 
-        // calculate the inner area inside the box
-        let inner = BLOCK.inner(area);
-        // 1 column gap on either side
-        let margin = Margin::horizontal(1);
-        let inner = inner.inner(margin);
-        BLOCK.render(area, surface);
+            // calculate the inner area inside the box
+            let inner = BLOCK.inner(area);
+            // 1 column gap on either side
+            let margin = Margin::horizontal(1);
+            let inner = inner.inner(margin);
+            BLOCK.render(area, surface);
+            inner
+        };
 
         // Reset the preview scroll on a selection change, before the `get_preview` borrow.
         if self.cursor != self.preview_scroll_cursor {
@@ -1274,7 +1297,7 @@ impl<I: 'static + Send + Sync, D: 'static + Send + Sync> Component for Picker<I,
         if let Some(preview_area) = preview_area {
             self.render_preview(preview_area, surface, cx);
         }
-        if cx.editor.config().popup.shadow {
+        if cx.editor.config().popup.shadow && !cx.editor.config().fancy {
             super::frame::shadow(surface, area, &cx.editor.theme);
         }
     }

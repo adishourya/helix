@@ -405,9 +405,14 @@ impl<T: Item + 'static> Component for Menu<T> {
 
     fn render(&mut self, area: Rect, surface: &mut Surface, cx: &mut Context) {
         let theme = &cx.editor.theme;
-        let style = theme
+        let fancy = cx.editor.config().fancy;
+        let mut style = theme
             .try_get("ui.menu")
             .unwrap_or_else(|| theme.get("ui.text"));
+        if fancy {
+            // On the card the popup draws (see `frame::card`).
+            style = super::frame::card_style(theme, style);
+        }
         let selected = theme.get("ui.menu.selected");
 
         surface.clear_with(area, style);
@@ -451,7 +456,7 @@ impl<T: Item + 'static> Component for Menu<T> {
             false,
         );
 
-        let render_borders = cx.editor.menu_border();
+        let render_borders = cx.editor.menu_border() || fancy;
 
         if cx.editor.config().popup.selection_accent {
             if let Some(cursor) = self.cursor {

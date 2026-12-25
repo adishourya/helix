@@ -27,6 +27,8 @@ pub type Completion = (RangeFrom<usize>, Span<'static>);
 type CompletionFn = Box<dyn FnMut(&Editor, &str) -> Vec<Completion>>;
 type CallbackFn = Box<dyn FnMut(&mut Context, &str, PromptEvent)>;
 pub type DocFn = Box<dyn Fn(&str) -> Option<Cow<str>>>;
+/// Describes a completion in a few words, given the input and the completion's text.
+pub type DescribeFn = Box<dyn Fn(&str, &str) -> Option<Cow<'static, str>>>;
 
 pub struct Prompt {
     prompt: Cow<'static, str>,
@@ -46,6 +48,13 @@ pub struct Prompt {
     completion_fn: CompletionFn,
     callback_fn: CallbackFn,
     pub doc_fn: DocFn,
+    /// A short description of a completion, shown beside it in the palette (`editor.fancy`).
+    pub describe: DescribeFn,
+    /// Drawn inside another component (a picker's input line) rather than as a layer of its
+    /// own: never the palette.
+    embedded: bool,
+    /// Drawn as the palette the last time (`editor.fancy`).
+    in_palette: bool,
     next_char_handler: Option<PromptCharHandler>,
     language: Option<(&'static str, Arc<ArcSwap<syntax::Loader>>)>,
 }
@@ -81,6 +90,12 @@ fn is_word_sep(c: char) -> bool {
 }
 
 impl Prompt {
+    /// Marks the prompt as drawn inside another component, such as a picker's input line.
+    pub fn embedded(mut self) -> Self {
+        self.embedded = true;
+        self
+    }
+
     pub fn new(
         prompt: Cow<'static, str>,
         history_register: Option<char>,
@@ -103,6 +118,9 @@ impl Prompt {
             completion_fn: Box::new(completion_fn),
             callback_fn: Box::new(callback_fn),
             doc_fn: Box::new(|_| None),
+            describe: Box::new(|_, _| None),
+            embedded: false,
+            in_palette: false,
             next_char_handler: None,
             language: None,
         }
@@ -404,11 +422,14 @@ const BASE_WIDTH: u16 = 30;
 
 impl Prompt {
     pub fn render_prompt(&mut self, area: Rect, surface: &mut Surface, cx: &mut Context) {
+        self.in_palette = cx.editor.config().fancy && !self.embedded;
+        if self.in_palette {
+            return self.render_palette(area, surface, cx);
+        }
         let theme = &cx.editor.theme;
         let prompt_color = theme.get("ui.text");
         let completion_color = theme.get("ui.menu");
         let selected_color = theme.get("ui.menu.selected");
-        let suggestion_color = theme.get("ui.text.inactive");
         // let background = theme.get("ui.background");
         let background = self
             .background
@@ -516,14 +537,190 @@ impl Prompt {
         }
 
         let line = area.height - 1;
-        surface.clear_with(area.clip_top(line), background);
-        // render buffer text
-        surface.set_string(area.x, area.y + line, &self.prompt, prompt_color);
+        self.render_input(
+            area.clip_top(line),
+            background,
+            prompt_color,
+            prompt_color,
+            surface,
+            cx,
+        );
+    }
 
-        self.line_area = area
-            .clip_left(self.prompt.len() as u16)
-            .clip_top(line)
-            .clip_right(2);
+    /// Draws the prompt as a palette (`editor.fancy`): a card at the top center, with the input
+    /// on top, the completions in a column below it, each with its description, and the doc of
+    /// what is typed at the bottom.
+    fn render_palette(&mut self, viewport: Rect, surface: &mut Surface, cx: &mut Context) {
+        use super::frame;
+        use helix_view::editor::CompletionIcons;
+
+        const MAX_WIDTH: u16 = 80;
+        const MAX_ITEMS: usize = 10;
+        const MAX_DOC_LINES: u16 = 8;
+
+        let theme = &cx.editor.theme;
+        let config = cx.editor.config();
+        let card = frame::card_style(theme, theme.get("ui.popup"));
+        let rule = frame::rule_style(theme, card);
+        let text = card.patch(theme.get("ui.text"));
+        let faded = card.patch(theme.get("ui.text.inactive"));
+        let selected = theme.get("ui.menu.selected");
+        let accent_bar = config
+            .popup
+            .selection_accent
+            .then(|| frame::accent_color(theme))
+            .flatten();
+
+        // Below the bufferline, with a row of air.
+        let top = viewport.y + frame::top_inset(cx.editor) + 1;
+        let width = viewport.width.saturating_sub(4).min(MAX_WIDTH);
+        let x = viewport.x + viewport.width.saturating_sub(width) / 2;
+        // Inside: the card's padding and a column of air on each side.
+        let inner_width = width.saturating_sub(4);
+
+        let items = self.completion.len().min(MAX_ITEMS);
+        let doc = (self.doc_fn)(&self.line).map(|doc| ui::Text::new(doc.into_owned()));
+        let doc_height = doc.as_ref().map_or(0, |doc| {
+            ui::text::required_size(&doc.contents, inner_width)
+                .1
+                .min(MAX_DOC_LINES)
+        });
+
+        let mut height = 2 + 1;
+        if items > 0 {
+            height += 1 + items as u16;
+        }
+        if doc_height > 0 {
+            height += 1 + doc_height;
+        }
+        // Leave the statusline and a row above it.
+        let height = height.min(viewport.bottom().saturating_sub(top + 2));
+        if height < 3 || width < 8 {
+            return;
+        }
+        let area = Rect::new(x, top, width, height);
+        let inner = frame::card(surface, area, card, theme, config.popup.shadow)
+            .inner(helix_view::graphics::Margin::horizontal(1));
+        let mut rows = inner;
+
+        // The input, after an icon for what is asked.
+        let icon = match config.completion_menu.icons {
+            CompletionIcons::NerdFont if self.prompt == ":" => "\u{f120} ",
+            CompletionIcons::NerdFont if self.prompt.contains("search") => "\u{f002} ",
+            CompletionIcons::NerdFont => "\u{f044} ",
+            _ => "› ",
+        };
+        let accent = frame::accent_color(theme)
+            .map(|color| card.fg(color))
+            .unwrap_or(text);
+        surface.set_stringn(rows.x, rows.y, icon, rows.width as usize, accent);
+        let icon_width = icon.width() as u16;
+        self.render_input(
+            rows.with_height(1).clip_left(icon_width),
+            card,
+            faded,
+            text,
+            surface,
+            cx,
+        );
+        rows = rows.clip_top(1);
+
+        // The completions, scrolled to keep the selected one in view.
+        if items > 0 && rows.height > 1 {
+            frame::rule(surface, rows.with_height(1), rule);
+            rows = rows.clip_top(1);
+            let shown = (items as u16).min(rows.height) as usize;
+            // Descriptions line up in a column after the longest label, at most halfway.
+            let labels = self
+                .completion
+                .iter()
+                .map(|(_, completion)| completion.content.width() as u16)
+                .max()
+                .unwrap_or(0);
+            let desc_x = rows.x + 2 + (labels + 3).min(rows.width / 2);
+            let offset = self
+                .selection
+                .map_or(0, |selection| (selection + 1).saturating_sub(shown));
+            for (row, (i, (_, completion))) in self
+                .completion
+                .iter()
+                .enumerate()
+                .skip(offset)
+                .take(shown)
+                .enumerate()
+            {
+                let y = rows.y + row as u16;
+                let line = Rect::new(rows.x, y, rows.width, 1);
+                let is_selected = Some(i) == self.selection;
+                let style = if is_selected {
+                    frame::selection_bar(surface, line, selected, accent_bar);
+                    selected
+                } else {
+                    text.patch(completion.style)
+                };
+                let label = Rect::new(rows.x + 2, y, rows.width.saturating_sub(2), 1);
+                let (end, _) = surface.set_stringn(
+                    label.x,
+                    y,
+                    &completion.content,
+                    label.width as usize,
+                    style,
+                );
+                // The description, in its column, cut short with an ellipsis.
+                if let Some(description) = (self.describe)(&self.line, &completion.content) {
+                    let x = desc_x.max(end + 2);
+                    let room = label.right().saturating_sub(x + 1) as usize;
+                    let description = description.trim_end_matches('.');
+                    let description = if room <= 1 {
+                        String::new()
+                    } else if description.width() > room {
+                        let mut cut = String::new();
+                        for c in description.chars() {
+                            if cut.width() + c.to_string().width() >= room {
+                                break;
+                            }
+                            cut.push(c);
+                        }
+                        format!("{}…", cut.trim_end())
+                    } else {
+                        description.to_string()
+                    };
+                    let style = if is_selected {
+                        selected.add_modifier(helix_view::graphics::Modifier::DIM)
+                    } else {
+                        faded
+                    };
+                    surface.set_string(x, y, &description, style);
+                }
+            }
+            rows = rows.clip_top(shown as u16);
+        }
+
+        // The doc of what is typed.
+        if let Some(mut doc) = doc.filter(|_| doc_height > 0 && rows.height > 1) {
+            frame::rule(surface, rows.with_height(1), rule);
+            rows = rows.clip_top(1);
+            doc.render(rows, surface, cx);
+        }
+    }
+
+    /// Draws the prompt and the input line in `row` (one row), and keeps where the input is
+    /// (`line_area`), for the cursor.
+    fn render_input(
+        &mut self,
+        row: Rect,
+        background: helix_view::theme::Style,
+        prompt_color: helix_view::theme::Style,
+        text_color: helix_view::theme::Style,
+        surface: &mut Surface,
+        cx: &mut Context,
+    ) {
+        let suggestion_color = cx.editor.theme.get("ui.text.inactive");
+        surface.clear_with(row, background);
+        // render buffer text
+        surface.set_string(row.x, row.y, &self.prompt, prompt_color);
+
+        self.line_area = row.clip_left(self.prompt.len() as u16).clip_right(2);
 
         if self.line.is_empty() {
             self.anchor = 0;
@@ -601,7 +798,7 @@ impl Prompt {
                 self.truncate_end,
                 &self.line.as_str()[self.anchor..],
                 line_width,
-                |_| prompt_color,
+                |_| text_color,
             );
         }
     }
@@ -775,9 +972,13 @@ impl Component for Prompt {
     }
 
     fn cursor(&self, area: Rect, editor: &Editor) -> (Option<Position>, CursorKind) {
-        let area = area
-            .clip_left(self.prompt.len() as u16)
-            .clip_right(if self.prompt.is_empty() { 2 } else { 0 });
+        // In the palette, the input is where it was last drawn.
+        let area = if self.in_palette {
+            Rect::new(self.line_area.x, self.line_area.y, self.line_area.width, 1)
+        } else {
+            area.clip_left(self.prompt.len() as u16)
+                .clip_right(if self.prompt.is_empty() { 2 } else { 0 })
+        };
 
         let mut col = area.left() as usize + self.line[self.anchor..self.cursor].width();
 

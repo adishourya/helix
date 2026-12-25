@@ -4449,6 +4449,14 @@ pub(super) fn command_mode(cx: &mut Context) {
         prompt.background = Some(cx.editor.theme.get("ui.statusline"))
     }
     prompt.doc_fn = Box::new(command_line_doc);
+    // In the palette (`editor.fancy`): the first line of each command's doc beside its name.
+    prompt.describe = Box::new(|input, completion| {
+        if input.contains(char::is_whitespace) {
+            return None;
+        }
+        let command = TYPABLE_COMMAND_MAP.get(completion)?;
+        command.doc.lines().next().map(Cow::Borrowed)
+    });
 
     // Calculate initial completion
     prompt.recalculate_completion(cx.editor);

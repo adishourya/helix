@@ -291,6 +291,9 @@ impl menu::Item for CompletionItem {
             spans.push(Span::styled(run, style));
         }
         if data.detail && !detail.is_empty() {
+            // A signature over several lines (`def dump(\n    obj: Any, ...`) on one.
+            let detail = detail.split_whitespace().collect::<Vec<_>>().join(" ");
+            let detail = detail.replace("( ", "(").replace(" )", ")");
             // a signature like `(a: int)` reads best right after the name
             let sep = if detail.starts_with('(') { "" } else { " " };
             spans.push(Span::styled(
@@ -889,6 +892,12 @@ impl Component for Completion {
                 markdown_doc.required_size((doc_width, doc_height))
             {
                 doc_width = rel_width.min(doc_width);
+                // Cards side by side line up: as tall as the menu, if the docs are shorter.
+                let rel_height = if cx.editor.config().fancy {
+                    rel_height.max(popup_area.height)
+                } else {
+                    rel_height
+                };
                 doc_height = rel_height.min(doc_height);
             }
             Rect::new(x, y, doc_width, doc_height)
@@ -916,16 +925,23 @@ impl Component for Completion {
 
         // clear area
         let background = cx.editor.theme.get("ui.popup");
-        surface.clear_with(doc_area, background);
-
-        if cx.editor.popup_border() {
-            use tui::widgets::{Block, Widget};
-            Widget::render(Block::bordered(), doc_area, surface);
+        let fancy = cx.editor.config().fancy;
+        let shadow = cx.editor.config().popup.shadow;
+        if fancy {
+            // The markdown keeps a margin, where the card's edges go.
+            let style = super::frame::card_style(&cx.editor.theme, background);
+            super::frame::card(surface, doc_area, style, &cx.editor.theme, shadow);
+        } else {
+            surface.clear_with(doc_area, background);
+            if cx.editor.popup_border() {
+                use tui::widgets::{Block, Widget};
+                Widget::render(Block::bordered(), doc_area, surface);
+            }
         }
 
         markdown_doc.render(doc_area, surface, cx);
 
-        if cx.editor.config().popup.shadow {
+        if shadow && !fancy {
             super::frame::shadow(surface, doc_area, &cx.editor.theme);
         }
     }

@@ -75,6 +75,7 @@
 | `workspace-lsp-roots` | Directories relative to the workspace root that are treated as LSP roots. Should only be set in `.helix/config.toml` | `[]` |
 | `default-line-ending` | The line ending to use for new documents. Can be `native`, `lf`, `crlf`, `ff`, `cr` or `nel`. `native` uses the platform's native line ending (`crlf` on Windows, otherwise `lf`). | `"native"` |
 | `insert-final-newline` | Whether to automatically insert a trailing line-ending on write if missing | `true` |
+| `fancy` | A look made for modern terminals (ghostty, kitty, dinoterm), see [below](#fancy) | `false` |
 | `atomic-save` | Whether to use atomic operations to write documents to disk. This prevents data loss if the editor is interrupted while writing the file, but may confuse some file watching/hot reloading programs. | `true` |
 | `trim-final-newlines` | Whether to automatically remove line-endings after the final one on write | `false` |
 | `trim-trailing-whitespace` | Whether to automatically remove whitespace preceding line endings on write | `false` |
@@ -90,6 +91,31 @@
 | `kitty-keyboard-protocol` | Whether to enable Kitty Keyboard Protocol. Can be `enabled`, `disabled` or `auto` | `"auto"` |
 
 [^3]: In most cases, you also need to enable the `auto-format` setting under `languages.toml`. You can find the reasoning [here](https://github.com/helix-editor/helix/discussions/9043#discussioncomment-7811497).
+
+### Fancy
+
+With `fancy = true`, helix looks more like a GUI editor in a terminal that draws block
+characters exactly (ghostty, kitty, dinoterm and most modern ones):
+
+- Popups, menus, completion and its docs, and pickers are borderless cards: a panel a step
+  lighter than the editor (darker in a light theme), with half a row of padding above and below
+  drawn with half blocks, cut corners and a soft shadow (see [`editor.popup`](#editorpopup-section)).
+- Every prompt (`:`, search, rename, pipe and the rest) opens in a palette at the top center: the
+  input on top, the completions in a column below it, each command with what it does, and the
+  doc of the command being typed at the bottom. The statusline stays in view.
+- The key info box (after `space`, `g` and other prefixes) is a card at the bottom right: the
+  keys pressed so far as key caps in its title, then each key and what it does, keys that lead
+  to more keys marked with `+`, in columns when there are many.
+- Hover, signature help and completion docs show code blocks on a tinted band, headings in bold
+  with a rule under the big ones, and a rule between a signature and its docs.
+
+The theme can set `ui.popup.card` (the cards), `ui.popup.rule` (thin rules in them) and
+`ui.keycap` (key caps); each is worked out from the theme otherwise.
+
+```toml
+[editor]
+fancy = true
+```
 
 ### `[editor.clipboard-provider]` Section
 

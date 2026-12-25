@@ -1513,7 +1513,16 @@ impl EditorView {
             KeymapResult::Matched(command) => {
                 execute_command(command);
             }
-            KeymapResult::Pending(node) => cxt.editor.autoinfo = Some(node.infobox()),
+            KeymapResult::Pending(node) => {
+                let mut info = node.infobox();
+                info.breadcrumb = self
+                    .keymaps
+                    .pending()
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect();
+                cxt.editor.autoinfo = Some(info);
+            }
             KeymapResult::MatchedSequence(commands) => {
                 for command in commands {
                     execute_command(command);
@@ -2409,6 +2418,7 @@ impl Component for EditorView {
         // clear with background color
         surface.set_style(area, cx.editor.theme.get("ui.background"));
         let config = cx.editor.config();
+        super::frame::set_fancy(config.fancy);
 
         // check if bufferline should be rendered
         use helix_view::editor::BufferLine;
@@ -2544,11 +2554,14 @@ impl Component for EditorView {
             if let Some(count) = cx.editor.count {
                 disp.push_str(&count.to_string())
             }
-            for key in self.keymaps.pending() {
-                disp.push_str(&key.key_sequence_format());
-            }
-            for key in &self.pseudo_pending {
-                disp.push_str(&key.key_sequence_format());
+            // The key info card shows the pending keys in its title (`editor.fancy`).
+            if !(config.fancy && cx.editor.autoinfo.is_some()) {
+                for key in self.keymaps.pending() {
+                    disp.push_str(&key.key_sequence_format());
+                }
+                for key in &self.pseudo_pending {
+                    disp.push_str(&key.key_sequence_format());
+                }
             }
             let style = cx.editor.theme.get("ui.text");
             let macro_width = if cx.editor.macro_recording.is_some() {

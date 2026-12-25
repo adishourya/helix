@@ -170,6 +170,20 @@ impl Markdown {
     }
 
     pub fn parse(&self, theme: Option<&Theme>) -> tui::text::Text<'_> {
+        self.parse_lines(theme, false).0
+    }
+
+    /// The text, and what each of its lines is, for [`render_rich`]: tidied, with one rule
+    /// where two meet, one blank line where several do, and nothing trailing.
+    pub fn parse_rich(&self, theme: Option<&Theme>) -> (tui::text::Text<'_>, Vec<LineKind>) {
+        self.parse_lines(theme, true)
+    }
+
+    fn parse_lines(
+        &self,
+        theme: Option<&Theme>,
+        tidy: bool,
+    ) -> (tui::text::Text<'_>, Vec<LineKind>) {
         fn push_line<'a>(spans: &mut Vec<Span<'a>>, lines: &mut Vec<Spans<'a>>) {
             let spans = std::mem::take(spans);
             if !spans.is_empty() {
@@ -186,6 +200,7 @@ impl Markdown {
         let mut spans = Vec::new();
         let mut lines = Vec::new();
         let mut list_stack = Vec::new();
+        let mut kinds: Vec<LineKind> = Vec::new();
 
         let get_indent = |level: usize| {
             if level < 1 {
@@ -287,7 +302,28 @@ impl Markdown {
 
                     // whenever heading, code block or paragraph closes, empty line
                     match tag {
-                        TagEnd::Heading(_) | TagEnd::Paragraph | TagEnd::CodeBlock => {
+                        TagEnd::Heading(level) => {
+                            kinds.resize(lines.len(), LineKind::Text);
+                            if let Some(kind) = kinds.last_mut() {
+                                *kind = LineKind::Heading;
+                            }
+                            lines.push(Spans::default());
+                            // Under the big headings, a rule.
+                            let big = matches!(level, HeadingLevel::H1 | HeadingLevel::H2);
+                            kinds.push(if big { LineKind::Rule } else { LineKind::Text });
+                        }
+                        TagEnd::CodeBlock => {
+                            lines.push(Spans::default());
+                            // After a leading code block (a signature), a rule.
+                            let leading = kinds.iter().all(|kind| *kind == LineKind::Code);
+                            kinds.resize(lines.len() - 1, LineKind::Text);
+                            kinds.push(if leading {
+                                LineKind::Rule
+                            } else {
+                                LineKind::Text
+                            });
+                        }
+                        TagEnd::Paragraph => {
                             lines.push(Spans::default());
                         }
                         _ => (),
@@ -306,7 +342,9 @@ impl Markdown {
                             &self.config_loader.load(),
                             None,
                         );
+                        kinds.resize(lines.len(), LineKind::Text);
                         lines.extend(tui_text.lines);
+                        kinds.resize(lines.len(), LineKind::Code);
                     } else {
                         let style = match tags.last() {
                             Some(Tag::Heading { level, .. }) => match level {
@@ -339,7 +377,9 @@ impl Markdown {
                     }
                 }
                 Event::Rule => {
+                    kinds.resize(lines.len(), LineKind::Text);
                     lines.push(Spans::from(Span::styled("───", rule_style)));
+                    kinds.push(LineKind::Rule);
                     lines.push(Spans::default());
                 }
                 // TaskListMarker(bool) true if checked
@@ -348,6 +388,7 @@ impl Markdown {
                 }
             }
             // build up a vec of Paragraph tui widgets
+            kinds.resize(lines.len(), LineKind::Text);
         }
 
         if !spans.is_empty() {
@@ -360,8 +401,151 @@ impl Markdown {
                 lines.pop();
             }
         }
+        kinds.resize(lines.len(), LineKind::Text);
+        if !tidy {
+            return (Text::from(lines), kinds);
+        }
 
-        Text::from(lines)
+        // One rule where two meet (with only blank lines between), and none at the end.
+        let is_blank = |line: &Spans| line.0.iter().all(|span| span.content.trim().is_empty());
+        // Also one blank line where several meet.
+        let mut last_seen = None;
+        let mut last_blank = false;
+        let mut keep = Vec::with_capacity(lines.len());
+        for (line, kind) in lines.into_iter().zip(kinds) {
+            let blank = is_blank(&line) && kind == LineKind::Text;
+            if blank {
+                if !last_blank {
+                    keep.push((line, kind));
+                }
+                last_blank = true;
+                continue;
+            }
+            if kind == LineKind::Rule && last_seen == Some(LineKind::Rule) {
+                continue;
+            }
+            last_blank = false;
+            last_seen = Some(kind);
+            keep.push((line, kind));
+        }
+        // A rule separates well enough on its own: no blank line beside it.
+        let rule_at = |keep: &[(Spans, LineKind)], i: usize| {
+            keep.get(i).is_some_and(|(_, kind)| *kind == LineKind::Rule)
+        };
+        let keep: Vec<_> = (0..keep.len())
+            .filter(|&i| {
+                let (line, kind) = &keep[i];
+                !(*kind == LineKind::Text
+                    && is_blank(line)
+                    && (rule_at(&keep, i + 1) || (i > 0 && rule_at(&keep, i - 1))))
+            })
+            .map(|i| keep[i].clone())
+            .collect();
+        let (mut lines, mut kinds): (Vec<_>, Vec<_>) = keep.into_iter().unzip();
+        while kinds.last().is_some_and(|kind| *kind == LineKind::Rule)
+            || lines.last().is_some_and(is_blank)
+        {
+            lines.pop();
+            kinds.pop();
+        }
+
+        (Text::from(lines), kinds)
+    }
+}
+
+/// What a line of rendered markdown is, for [`render_rich`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineKind {
+    Text,
+    Heading,
+    /// A line of a code block.
+    Code,
+    /// A horizontal rule: `---`, under a big heading, or after a leading code block.
+    Rule,
+}
+
+/// Draws rendered markdown the rich way (`editor.fancy`), wrapped to `area` and scrolled by
+/// `scroll` rows: code blocks on a tinted band that reaches into the margin on each side,
+/// rules as thin lines across, headings in bold. `card` is the style of what it is drawn on.
+pub fn render_rich(
+    text: &Text,
+    kinds: &[LineKind],
+    area: Rect,
+    scroll: u16,
+    surface: &mut Surface,
+    theme: &Theme,
+    card: Style,
+) {
+    use tui::widgets::{Paragraph, Widget, Wrap};
+
+    let tint = code_tint(theme, card);
+    let rule = super::frame::rule_style(theme, card);
+    let mut row: i32 = -i32::from(scroll);
+    for (line, kind) in text.lines.iter().zip(kinds.iter().copied()) {
+        let mut line = line.clone();
+        if kind == LineKind::Heading {
+            for span in &mut line.0 {
+                span.style = span.style.add_modifier(Modifier::BOLD);
+            }
+        }
+        let line = Text::from(line);
+        let height = i32::from(crate::ui::text::required_size(&line, area.width).1.max(1));
+        let (top, bottom) = (row, row + height);
+        row = bottom;
+        if bottom <= 0 {
+            continue;
+        }
+        if top >= i32::from(area.height) {
+            break;
+        }
+        let first = top.max(0) as u16;
+        let last = bottom.min(i32::from(area.height)) as u16;
+        let rect = Rect::new(area.x, area.y + first, area.width, last - first);
+        match kind {
+            LineKind::Rule => {
+                super::frame::rule(surface, rect.with_height(1), rule);
+                continue;
+            }
+            LineKind::Code => {
+                if let Some(tint) = tint {
+                    // Into the margin on both sides, as a band.
+                    let band = Rect::new(
+                        rect.x.saturating_sub(1),
+                        rect.y,
+                        rect.width + 2,
+                        rect.height,
+                    )
+                    .intersection(surface.area);
+                    surface.set_style(band, Style::default().bg(tint));
+                }
+            }
+            _ => (),
+        }
+        Paragraph::new(&line)
+            .wrap(Wrap { trim: false })
+            .scroll(((-top).max(0) as u16, 0))
+            .render(rect, surface);
+    }
+}
+
+/// The background of code blocks: the theme's `markup.raw.block`, otherwise a step darker than
+/// the card.
+fn code_tint(theme: &Theme, card: Style) -> Option<helix_view::theme::Color> {
+    use helix_view::theme::Color;
+    if let Some(bg) = theme
+        .try_get_exact("markup.raw.block")
+        .and_then(|style| style.bg)
+    {
+        return Some(bg);
+    }
+    match card.bg? {
+        Color::Rgb(r, g, b) => {
+            let light = 0.299 * f32::from(r) + 0.587 * f32::from(g) + 0.114 * f32::from(b) > 140.0;
+            let keep = if light { 0.94 } else { 0.72 };
+            let scale = |c: u8| (f32::from(c) * keep).round() as u8;
+            Some(Color::Rgb(scale(r), scale(g), scale(b)))
+        }
+        _ => None,
     }
 }
 
@@ -369,6 +553,20 @@ impl Component for Markdown {
     fn render(&mut self, area: Rect, surface: &mut Surface, cx: &mut Context) {
         use tui::widgets::{Paragraph, Widget, Wrap};
 
+        if cx.editor.config().fancy {
+            let (text, kinds) = self.parse_rich(Some(&cx.editor.theme));
+            let card = super::frame::card_style(&cx.editor.theme, cx.editor.theme.get("ui.popup"));
+            render_rich(
+                &text,
+                &kinds,
+                area.inner(Margin::all(1)),
+                cx.scroll.unwrap_or_default() as u16,
+                surface,
+                &cx.editor.theme,
+                card,
+            );
+            return;
+        }
         let text = self.parse(Some(&cx.editor.theme));
 
         let par = Paragraph::new(&text)
@@ -381,12 +579,86 @@ impl Component for Markdown {
 
     fn required_size(&mut self, viewport: (u16, u16)) -> Option<(u16, u16)> {
         let padding = 2;
-        let contents = self.parse(None);
+        let contents = if super::frame::fancy() {
+            self.parse_rich(None).0
+        } else {
+            self.parse(None)
+        };
 
         // TODO: account for tab width
         let max_text_width = (viewport.0.saturating_sub(padding)).min(120);
         let (width, height) = crate::ui::text::required_size(&contents, max_text_width);
 
         Some((width + padding, height + padding))
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    fn markdown(text: &str) -> Markdown {
+        Markdown::new(
+            text.to_string(),
+            Arc::new(ArcSwap::from_pointee(syntax::Loader::default())),
+        )
+    }
+
+    #[test]
+    fn rich_lines_know_what_they_are() {
+        let md = markdown("```\nfn area() -> f64\n```\n---\nThe area.\n\n# Example\n\nMore.");
+        let (text, kinds) = md.parse_rich(None);
+        let lines: Vec<String> = text
+            .lines
+            .iter()
+            .map(|line| line.0.iter().map(|span| span.content.as_ref()).collect())
+            .collect();
+        let pairs: Vec<_> = lines.iter().map(String::as_str).zip(kinds).collect();
+        assert_eq!(
+            vec![
+                ("fn area() -> f64", LineKind::Code),
+                // after a leading code block a rule; the `---` after it is the same rule
+                ("", LineKind::Rule),
+                ("The area.", LineKind::Text),
+                ("", LineKind::Text),
+                ("Example", LineKind::Heading),
+                ("", LineKind::Rule),
+                ("More.", LineKind::Text),
+            ],
+            pairs
+        );
+    }
+
+    #[test]
+    fn nothing_trails_the_last_line() {
+        let md = markdown("```\nfn area() -> f64\n```\n---\n");
+        let (text, kinds) = md.parse_rich(None);
+        assert_eq!(1, text.lines.len());
+        assert_eq!(vec![LineKind::Code], kinds);
+    }
+
+    #[test]
+    fn code_blocks_are_drawn_on_a_band_into_the_margin() {
+        let md = markdown("```\nlet a = 1;\n```\ntext");
+        let (text, kinds) = md.parse_rich(None);
+        let mut surface = Surface::empty(Rect::new(0, 0, 20, 5));
+        let card = Style::default().bg(helix_view::theme::Color::Rgb(40, 40, 40));
+        surface.set_style(surface.area, card);
+        render_rich(
+            &text,
+            &kinds,
+            Rect::new(1, 1, 18, 3),
+            0,
+            &mut surface,
+            &Theme::default(),
+            card,
+        );
+        let band = helix_view::theme::Color::Rgb(29, 29, 29);
+        // the code line, from margin to margin
+        assert_eq!(band, surface[(0, 1)].bg);
+        assert_eq!(band, surface[(19, 1)].bg);
+        assert_eq!("l", surface[(1, 1)].symbol.as_str());
+        // the rest is on the card
+        assert_eq!(card.bg.unwrap(), surface[(5, 2)].bg);
     }
 }

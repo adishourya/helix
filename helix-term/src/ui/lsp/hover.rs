@@ -85,7 +85,15 @@ impl Component for Hover {
             header.render(area.with_height(HEADER_HEIGHT), surface);
 
             // border
-            let sep_style = Style::default();
+            let sep_style = if cx.editor.config().fancy {
+                let theme = &cx.editor.theme;
+                crate::ui::frame::rule_style(
+                    theme,
+                    crate::ui::frame::card_style(theme, theme.get("ui.popup")),
+                )
+            } else {
+                Style::default()
+            };
             let borders = BorderType::line_symbols(BorderType::Plain);
             for x in area.left()..area.right() {
                 if let Some(cell) = surface.get_mut(x, area.top() + HEADER_HEIGHT) {
@@ -95,12 +103,27 @@ impl Component for Hover {
         }
 
         // hover content
-        let contents = contents.parse(Some(&cx.editor.theme));
         let contents_area = area.clip_top(if self.has_header() {
             HEADER_HEIGHT + SEPARATOR_HEIGHT
         } else {
             0
         });
+        if cx.editor.config().fancy {
+            let (text, kinds) = contents.parse_rich(Some(&cx.editor.theme));
+            let card =
+                crate::ui::frame::card_style(&cx.editor.theme, cx.editor.theme.get("ui.popup"));
+            crate::ui::markdown::render_rich(
+                &text,
+                &kinds,
+                contents_area,
+                cx.scroll.unwrap_or_default() as u16,
+                surface,
+                &cx.editor.theme,
+                card,
+            );
+            return;
+        }
+        let contents = contents.parse(Some(&cx.editor.theme));
         let contents_para = Paragraph::new(&contents)
             .wrap(Wrap { trim: false })
             .scroll((cx.scroll.unwrap_or_default() as u16, 0));
@@ -121,7 +144,11 @@ impl Component for Hover {
             })
             .unwrap_or_default();
 
-        let contents = contents.parse(None);
+        let contents = if crate::ui::frame::fancy() {
+            contents.parse_rich(None).0
+        } else {
+            contents.parse(None)
+        };
         let (content_width, content_height) =
             crate::ui::text::required_size(&contents, max_text_width);
 

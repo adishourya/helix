@@ -55,34 +55,41 @@ impl KeyTrieNode {
     }
 
     pub fn infobox(&self) -> Info {
-        let mut body: Vec<(BTreeSet<KeyEvent>, &str)> = Vec::with_capacity(self.len());
+        let mut body: Vec<(BTreeSet<KeyEvent>, &str, bool)> = Vec::with_capacity(self.len());
         for (&key, trie) in self.iter() {
-            let desc = match trie {
+            let (desc, group) = match trie {
                 KeyTrie::MappableCommand(cmd) => {
                     if cmd.name() == "no_op" {
                         continue;
                     }
-                    cmd.doc()
+                    (cmd.doc(), false)
                 }
-                KeyTrie::Node(n) => &n.name,
-                KeyTrie::Sequence(_) => "[Multiple commands]",
+                KeyTrie::Node(n) => (n.name.as_str(), true),
+                KeyTrie::Sequence(_) => ("[Multiple commands]", false),
             };
-            match body.iter().position(|(_, d)| d == &desc) {
+            match body.iter().position(|(_, d, _)| d == &desc) {
                 Some(pos) => {
                     body[pos].0.insert(key);
                 }
-                None => body.push((BTreeSet::from([key]), desc)),
+                None => body.push((BTreeSet::from([key]), desc, group)),
             }
         }
 
-        let body: Vec<_> = body
+        let entries: Vec<_> = body
             .into_iter()
-            .map(|(events, desc)| {
-                let events = events.iter().map(ToString::to_string).collect::<Vec<_>>();
-                (events.join(", "), desc)
+            .map(|(events, desc, group)| helix_view::info::InfoEntry {
+                keys: events.iter().map(ToString::to_string).collect(),
+                desc: desc.to_string(),
+                group,
             })
             .collect();
-        Info::new(self.name.clone(), &body)
+        let rows: Vec<_> = entries
+            .iter()
+            .map(|entry| (entry.keys.join(", "), entry.desc.as_str()))
+            .collect();
+        let mut info = Info::new(self.name.clone(), &rows);
+        info.entries = entries;
+        info
     }
 }
 

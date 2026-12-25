@@ -124,6 +124,12 @@ impl<T: Component> Popup<T> {
     }
 
     fn render_info(&mut self, viewport: Rect, editor: &Editor) -> RenderInfo {
+        // Cards keep clear of the statusline.
+        let viewport = if editor.config().fancy {
+            viewport.clip_bottom(1)
+        } else {
+            viewport
+        };
         let mut position = editor.cursor().0.unwrap_or_default();
         if let Some(old_position) = self
             .position
@@ -139,7 +145,11 @@ impl<T: Component> Popup<T> {
             .type_name()
             .starts_with("helix_term::ui::menu::Menu");
 
-        let mut render_borders = if is_menu {
+        // A card's padding takes the place of the borders. Menus need it; other contents keep
+        // a margin of their own, which the card's edges are drawn in.
+        let mut render_borders = if editor.config().fancy {
+            is_menu
+        } else if is_menu {
             editor.menu_border()
         } else {
             editor.popup_border()
@@ -335,12 +345,21 @@ impl<T: Component> Component for Popup<T> {
         } else {
             cx.editor.theme.get("ui.popup")
         };
-        surface.clear_with(area, background);
-
+        let fancy = cx.editor.config().fancy;
+        let shadow = cx.editor.config().popup.shadow;
         let mut inner = area;
-        if render_borders {
-            inner = area.inner(Margin::all(1));
-            Widget::render(Block::bordered(), area, surface);
+        if fancy {
+            let style = super::frame::card_style(&cx.editor.theme, background);
+            super::frame::card(surface, area, style, &cx.editor.theme, shadow);
+            if render_borders {
+                inner = area.inner(Margin::all(1));
+            }
+        } else {
+            surface.clear_with(area, background);
+            if render_borders {
+                inner = area.inner(Margin::all(1));
+                Widget::render(Block::bordered(), area, surface);
+            }
         }
         let border = usize::from(render_borders);
 
@@ -376,7 +395,7 @@ impl<T: Component> Component for Popup<T> {
                         // Draw scroll thumb
                         cell.set_symbol(half_block);
                         cell.set_fg(scroll_style.fg.unwrap_or(helix_view::theme::Color::Reset));
-                    } else if !render_borders {
+                    } else if !render_borders && !fancy {
                         // Draw scroll track
                         cell.set_symbol(half_block);
                         cell.set_fg(scroll_style.bg.unwrap_or(helix_view::theme::Color::Reset));
@@ -385,7 +404,7 @@ impl<T: Component> Component for Popup<T> {
             }
         }
 
-        if cx.editor.config().popup.shadow {
+        if shadow && !fancy {
             super::frame::shadow(surface, area, &cx.editor.theme);
         }
     }

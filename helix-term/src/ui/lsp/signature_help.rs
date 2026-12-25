@@ -143,7 +143,15 @@ impl Component for SignatureHelp {
             return;
         }
 
-        let sep_style = Style::default();
+        let sep_style = if cx.editor.config().fancy {
+            let theme = &cx.editor.theme;
+            crate::ui::frame::rule_style(
+                theme,
+                crate::ui::frame::card_style(theme, theme.get("ui.popup")),
+            )
+        } else {
+            Style::default()
+        };
         let borders = BorderType::line_symbols(BorderType::Plain);
         for x in sig_text_area.left()..sig_text_area.right() {
             if let Some(cell) = surface.get_mut(x, sig_text_area.bottom()) {
@@ -155,10 +163,25 @@ impl Component for SignatureHelp {
             None => return,
             Some(doc) => Markdown::new(doc.clone(), Arc::clone(&self.config_loader)),
         };
-        let sig_doc = sig_doc.parse(Some(&cx.editor.theme));
         let sig_doc_area = area
             .clip_top(sig_text_area.height + 2)
             .clip_bottom(u16::from(cx.editor.popup_border()));
+        if cx.editor.config().fancy {
+            let (text, kinds) = sig_doc.parse_rich(Some(&cx.editor.theme));
+            let card =
+                crate::ui::frame::card_style(&cx.editor.theme, cx.editor.theme.get("ui.popup"));
+            crate::ui::markdown::render_rich(
+                &text,
+                &kinds,
+                sig_doc_area,
+                cx.scroll.unwrap_or_default() as u16,
+                surface,
+                &cx.editor.theme,
+                card,
+            );
+            return;
+        }
+        let sig_doc = sig_doc.parse(Some(&cx.editor.theme));
         let sig_doc_para = Paragraph::new(&sig_doc)
             .wrap(Wrap { trim: false })
             .scroll((cx.scroll.unwrap_or_default() as u16, 0));
@@ -189,7 +212,11 @@ impl Component for SignatureHelp {
         let (width, height) = match signature.signature_doc {
             Some(ref doc) => {
                 let doc_md = Markdown::new(doc.clone(), Arc::clone(&self.config_loader));
-                let doc_text = doc_md.parse(None);
+                let doc_text = if crate::ui::frame::fancy() {
+                    doc_md.parse_rich(None).0
+                } else {
+                    doc_md.parse(None)
+                };
                 let (doc_width, doc_height) =
                     crate::ui::text::required_size(&doc_text, max_text_width);
                 (

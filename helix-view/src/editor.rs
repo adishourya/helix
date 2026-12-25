@@ -571,6 +571,11 @@ pub struct Config {
     /// underlines, instead of painting its cell with `ui.cursor`. For terminals that animate
     /// their cursor. Defaults to false.
     pub terminal_block_cursor: bool,
+    /// A look made for modern terminals (ghostty, kitty, dinoterm): popups, menus, pickers and
+    /// the key info box as borderless cards with soft edges, every prompt in a palette at the
+    /// top center with a dropdown, key caps in the key info box and richer markdown in docs.
+    /// Defaults to false.
+    pub fancy: bool,
     /// Set to `true` to override automatic detection of terminal truecolor support in the event of a false negative. Defaults to `false`.
     pub true_color: bool,
     /// Set to `true` to override automatic detection of terminal undercurl support in the event of a false negative. Defaults to `false`.
@@ -1638,6 +1643,7 @@ impl Default for Config {
             statusline: StatusLineConfig::default(),
             cursor_shape: CursorShapeConfig::default(),
             terminal_block_cursor: false,
+            fancy: false,
             true_color: false,
             undercurl: false,
             search: SearchConfig::default(),
