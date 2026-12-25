@@ -12,8 +12,6 @@ use crate::DynError;
 pub const VERSION: &str = "v26.9.1";
 pub const COMMIT: &str = "8dd895c695a5950330c2623eb43debf323b60654";
 const REPOSITORY: &str = "https://github.com/sxyazi/yazi";
-/// yazi needs a newer Rust than helix pins; `YAZI_TOOLCHAIN` names another one.
-const TOOLCHAIN: &str = "stable";
 
 fn run(command: &mut Command) -> Result<(), DynError> {
     let status = command.status()?;
@@ -55,10 +53,15 @@ pub fn yazi(args: impl Iterator<Item = String>) -> Result<(), DynError> {
         }
     }
 
-    let toolchain = std::env::var("YAZI_TOOLCHAIN").unwrap_or_else(|_| TOOLCHAIN.to_string());
-    println!("Building yazi {VERSION} with Rust {toolchain}");
-    run(Command::new("cargo")
-        .arg(format!("+{toolchain}"))
+    // helix's Rust (rust-toolchain.toml), new enough for yazi; `YAZI_TOOLCHAIN` names another.
+    let mut cargo = Command::new("cargo");
+    if let Ok(toolchain) = std::env::var("YAZI_TOOLCHAIN") {
+        cargo
+            .arg(format!("+{toolchain}"))
+            .env_remove("RUSTUP_TOOLCHAIN");
+    }
+    println!("Building yazi {VERSION}");
+    run(cargo
         .args([
             "build",
             "--release",
@@ -69,8 +72,7 @@ pub fn yazi(args: impl Iterator<Item = String>) -> Result<(), DynError> {
             "yazi-cli",
         ])
         .current_dir(&src)
-        // Not helix's toolchain and flags, which `cargo xtask` passes on.
-        .env_remove("RUSTUP_TOOLCHAIN")
+        // Not helix's flags, which `cargo xtask` passes on.
         .env_remove("RUSTFLAGS")
         .env_remove("CARGO_ENCODED_RUSTFLAGS")
         .env_remove("CARGO_TARGET_DIR"))?;

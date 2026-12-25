@@ -663,7 +663,7 @@ Usage: Run with `cargo xtask <task>`, eg. `cargo xtask docgen`.
         theme-check [themes]       Check that the theme files in runtime/themes/ are valid for the
                                    given themes, or all themes if none are specified.
         yazi [--no-install]        Build the yazi the file explorer runs, at the version helix
-                                   pins (with Rust stable, or $YAZI_TOOLCHAIN), into target/yazi,
+                                   pins (with helix's Rust, or $YAZI_TOOLCHAIN), into target/yazi,
                                    and install it in helix's data folder unless --no-install.
 "
         );

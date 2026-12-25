@@ -85,6 +85,8 @@ macro_rules! lsp_enum {
             }
         }
 
+        // The crate's API (shared with upstream lsp-types): callers use `try_from`.
+        #[allow(clippy::try_from_instead_of_from_str)]
         impl std::convert::TryFrom<&str> for $typ {
             type Error = &'static str;
             fn try_from(value: &str) -> Result<Self, Self::Error> {

@@ -160,7 +160,7 @@ fn new_and_deleted_markers() {
 fn stale_outputs() {
     let (text, mut notebook) = Notebook::parse(SAMPLE).unwrap();
     let mut text = Rope::from(text);
-    let source = |notebook: &Notebook, text: &Rope, i: usize| {
+    let source = |_notebook: &Notebook, text: &Rope, i: usize| {
         let ranges = cell_ranges(text.slice(..));
         cell_source(text.slice(..), &ranges[i], i + 1 == ranges.len())
     };
