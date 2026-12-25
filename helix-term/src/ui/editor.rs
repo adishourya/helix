@@ -388,7 +388,7 @@ impl EditorView {
             );
         }
 
-        // if we're not at the edge of the screen, draw a right border
+        // if we're not at the right edge of the views, draw a right border
         if viewport.right() != view.area.right() {
             let x = area.right();
             let border_style = theme.get("ui.window");
@@ -2574,9 +2574,11 @@ impl Component for EditorView {
             }
         }
 
+        // The views' area, not the screen: no border between the last view and the explorer.
+        let views_area = cx.editor.tree.area();
         for (view, is_focused) in cx.editor.tree.views() {
             let doc = cx.editor.document(view.doc).unwrap();
-            self.render_view(cx.editor, doc, view, area, surface, is_focused);
+            self.render_view(cx.editor, doc, view, views_area, surface, is_focused);
         }
         super::diagnostic_card::render(cx.editor, surface);
 

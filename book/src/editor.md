@@ -340,9 +340,10 @@ Note that the ignore files consulted by the file explorer when `ignore` is set t
 ### `[editor.explorer]` Section
 
 The file explorer sidebar, opened with `space e` (the file explorer picker is on `space E`), is
-[yazi](https://yazi-rs.github.io) running in a terminal inside helix. It starts in the folder of
-the first file helix opened (the working directory if there was none), and sits beside the
-views, on the left or the right. It isn't a split or a buffer: it never shows in the bufferline,
+[yazi](https://yazi-rs.github.io) running in a terminal inside helix. It follows the file in the
+first split (the top left one; the only one when there's one): it starts on that file, and shows
+it again whenever that split's buffer changes. It sits beside the views, on the left or the
+right. It isn't a split or a buffer: it never shows in the bufferline,
 there's only ever one, and it goes when the last view closes.
 
 It is the yazi that comes with helix, at the version helix pins: `cargo xtask yazi` builds it
@@ -367,11 +368,13 @@ split next to it), they all go to yazi, except:
 
 | Key | Action |
 |--|--|
+| `Esc` | Give the keys back to the editor. While yazi asks for something (a rename, a search, a filter), `Esc` is yazi's and cancels it |
 | `C-w` | Give the keys back to the editor, and start a window command (`C-w l` moves to the split beside it) |
 
 Opening a file in yazi (`Enter` or `o` on a text file, as yazi opens files with `$EDITOR`) opens
 it in helix, in the view beside the sidebar, and gives the keys back. `q` in yazi closes the
-sidebar; the next `space e` starts where yazi was. A click in the views also gives them the
+sidebar; the next `space e` starts on the first split's file again (or where yazi was, when
+that split has no file). A click in the views also gives them the
 keys.
 
 ### `[editor.buffer-picker]` Section

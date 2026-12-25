@@ -2,6 +2,7 @@
 //! a buffer. Here a little shell script stands in for yazi and does what matters to helix: it
 //! draws, takes keys, opens files the way yazi does (with `$EDITOR`), and quits.
 
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -18,19 +19,28 @@ use tokio_stream::wrappers::UnboundedReceiverStream;
 
 use super::*;
 
-/// What stands in for yazi: it shows its folder and the keys it gets; `o` opens
-/// `src/cart.rs` with `$EDITOR`, `q` quits.
+/// What stands in for yazi: it starts in the folder (or on the file) it is given, last, and
+/// shows it and the keys it gets; `o` opens `src/cart.rs` with `$EDITOR`, `p` asks for
+/// something (shows the cursor, as yazi's prompts do) until `Esc`, `q` quits.
 const FAKE_YAZI: &str = r#"#!/bin/sh
-cd "$1"
-printf 'yazi in %s\r\n' "$(basename "$PWD")"
+for a; do entry=$a; done
+if [ -f "$entry" ]; then cd "$(dirname "$entry")"; else cd "$entry"; fi
+printf '\033[?25lyazi in %s\r\n' "$(basename "$PWD")"
 stty raw -echo
 while c=$(dd bs=1 count=1 2>/dev/null); do
   case "$c" in
-    o) "$EDITOR" src/cart.rs ;;
+    o) "$EDITOR" "$PWD/src/cart.rs" ;;
+    p) printf 'name? \033[?25h' ;;
+    "$(printf '\033')") printf '\033[?25lcancelled\r\n' ;;
     q) exit 0 ;;
     *) printf 'got %s\r\n' "$c" ;;
   esac
 done
+"#;
+
+/// What stands in for `ya`: it notes what helix asks of yazi.
+const FAKE_YA: &str = r#"#!/bin/sh
+echo "$@" >> "$(dirname "$0")/ya.log"
 "#;
 
 /// A small project: `src/cart.rs`, `notes.txt`, and the stand-in yazi in `bin/`.
@@ -40,15 +50,21 @@ fn project() -> tempfile::TempDir {
     std::fs::write(dir.path().join("src/cart.rs"), "struct Cart;\n").unwrap();
     std::fs::write(dir.path().join("notes.txt"), "buy pens\n").unwrap();
     std::fs::create_dir(dir.path().join("bin")).unwrap();
-    std::fs::write(dir.path().join("bin/yazi"), FAKE_YAZI).unwrap();
+    for (name, script) in [("yazi", FAKE_YAZI), ("ya", FAKE_YA)] {
+        let path = dir.path().join("bin").join(name);
+        std::fs::write(&path, script).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
     dir
 }
 
+/// What helix asked `ya` to do, a line each.
+fn ya_log(dir: &Path) -> String {
+    std::fs::read_to_string(dir.join("bin/ya.log")).unwrap_or_default()
+}
+
 fn fake_yazi(dir: &Path) -> Vec<String> {
-    vec![
-        "sh".into(),
-        dir.join("bin/yazi").to_string_lossy().into_owned(),
-    ]
+    vec![dir.join("bin/yazi").to_string_lossy().into_owned()]
 }
 
 /// helix on `file`, its explorer running `command`.
@@ -142,12 +158,9 @@ async fn it_opens_beside_the_views_not_as_a_split() -> anyhow::Result<()> {
     run.until("showed yazi", |app| shows(app, "yazi in ")).await;
     let lines = screen_lines(&run.app);
     let width = run.app.editor.config().explorer.width;
-    // yazi on the left, the line beside it, the text after it
+    // yazi on the left, the text right after it, no line between them
     assert!(lines[0].starts_with("yazi in "), "{:?}", lines[0]);
-    assert_eq!(Some('│'), lines[0].chars().nth(width as usize - 1));
-    assert!(lines
-        .iter()
-        .any(|line| line.contains("│") && line.contains("buy pens")));
+    assert!(!lines.iter().any(|line| line.contains('│')), "{lines:#?}");
     assert_eq!(1, run.app.editor.tree.views().count());
     assert_eq!(before + width, text_x(&run.app));
     assert!(run.app.editor.explorer.focused);
@@ -165,7 +178,7 @@ async fn on_the_right_the_views_keep_the_left() -> anyhow::Result<()> {
     let line = &screen_lines(&run.app)[0];
     let width = run.app.editor.config().explorer.width as usize;
     let sidebar: String = line.chars().skip(120 - width).collect();
-    assert!(sidebar.starts_with("│yazi in "), "{line:?}");
+    assert!(sidebar.starts_with("yazi in "), "{line:?}");
     run.close().await
 }
 
@@ -267,5 +280,62 @@ async fn a_program_that_isnt_there_is_an_error_not_a_sidebar() -> anyhow::Result
     assert!(!run.app.editor.explorer.focused);
     let (status, _) = run.app.editor.get_status().expect("an error");
     assert!(status.contains("explorer can't start"), "{status}");
+    run.close().await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn esc_gives_the_keys_back_unless_yazi_asks_something() -> anyhow::Result<()> {
+    let dir = project();
+    let mut run = Run::new(dir.path(), "notes.txt", ExplorerPosition::Left)?;
+    run.press("<space>e").await?;
+    run.until("showed yazi", |app| shows(app, "yazi in ")).await;
+    // yazi asks (a rename, a search): Esc is yazi's, to cancel
+    run.press("p").await?;
+    run.until("asked", |app| shows(app, "name?")).await;
+    run.press("<esc>").await?;
+    run.until("cancelled", |app| shows(app, "cancelled")).await;
+    assert!(run.app.editor.explorer.focused);
+    // then Esc gives the keys back, and the sidebar stays
+    run.press("<esc>").await?;
+    assert!(!run.app.editor.explorer.focused);
+    assert!(run.app.editor.explorer.open);
+    run.press("d").await?;
+    let (_, doc) = current_ref!(run.app.editor);
+    assert_eq!("uy pens\n", doc.text().to_string());
+    run.close().await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn it_follows_the_first_splits_file() -> anyhow::Result<()> {
+    let dir = project();
+    std::fs::write(dir.path().join("src/shop.rs"), "mod cart;\n").unwrap();
+    let mut run = Run::new(dir.path(), "notes.txt", ExplorerPosition::Left)?;
+    run.press("<space>e").await?;
+    run.until("showed yazi", |app| shows(app, "yazi in ")).await;
+    // started on notes.txt: nothing to tell it yet
+    assert_eq!("", ya_log(dir.path()));
+    let cart = dir.path().join("src/cart.rs");
+    run.press(&format!("<esc>:open {}<ret>", cart.display()))
+        .await?;
+    let reveals = |log: &str, file: &str| {
+        log.lines().any(|line| {
+            line.starts_with("emit-to ") && line.contains(" reveal ") && line.ends_with(file)
+        })
+    };
+    run.until("told yazi about cart.rs", |_| {
+        reveals(&ya_log(dir.path()), "src/cart.rs")
+    })
+    .await;
+    // a second split's file isn't followed: the first one's is
+    let shop = dir.path().join("src/shop.rs");
+    run.press(&format!("<C-w>v:open {}<ret>", shop.display()))
+        .await?;
+    run.until("settled", |_| true).await;
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(
+        !ya_log(dir.path()).contains("shop.rs"),
+        "{}",
+        ya_log(dir.path())
+    );
     run.close().await
 }

@@ -1,7 +1,8 @@
 //! The file explorer: yazi, in a terminal in a sidebar beside the views. It isn't a split or a
 //! buffer: [`crate::ui::EditorView`] keeps it and takes its columns off the views' area.
-//! `space e` opens it or gives it the keys; `C-w` gives them back (then `l`/`h` and the rest
-//! of `C-w` work as usual); `q` in yazi closes it.
+//! `space e` opens it or gives it the keys; `Esc` gives them back (in yazi's own prompts it is
+//! yazi's), and so does `C-w`, which then goes on as the window prefix; `q` in yazi closes it.
+//! It follows the file of the first split: yazi shows that file when the split's buffer changes.
 //!
 //! The yazi is the one that comes with helix (`cargo xtask yazi` builds and installs it), with
 //! the user's own yazi config. Files opened in it open in helix: yazi opens a text file with
@@ -24,8 +25,8 @@ use helix_view::{DocumentId, Editor, ViewId};
 use tui::buffer::Buffer as Surface;
 
 use crate::commands;
-use crate::ctrl;
 use crate::ui::terminal::Terminal;
+use crate::{ctrl, key};
 
 /// The sidebar's width in a screen `total` columns wide: as configured, at most half.
 pub fn width(editor: &Editor, total: u16) -> u16 {
@@ -166,6 +167,18 @@ pub struct Explorer {
     finished: bool,
     /// The view and buffer when it took the keys: when they change, the editor has them back.
     focus_from: Option<(ViewId, DocumentId)>,
+    /// yazi's client id, for `ya emit-to`.
+    id: u64,
+    /// `ya`, to tell yazi which file to show.
+    ya: Option<PathBuf>,
+    /// The file yazi was last told to show (or started on).
+    followed: Option<PathBuf>,
+}
+
+/// The file of the first split (top left): the one the explorer follows.
+fn followed_file(editor: &Editor) -> Option<PathBuf> {
+    let (_, view) = editor.tree.traverse().next()?;
+    editor.document(view.doc)?.path().map(Path::to_path_buf)
 }
 
 impl Explorer {
@@ -182,7 +195,12 @@ impl Explorer {
             .clone()
             .or_else(|| first_file_dir(editor))
             .unwrap_or_else(helix_stdx::env::current_working_dir);
+        // yazi starts on the first split's file (in its folder), else in the folder.
+        let followed = followed_file(editor).filter(|file| file.is_file());
+        let entry = followed.clone().unwrap_or_else(|| dir.clone());
         let bridge = Bridge::new()?;
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        let id = (std::process::id() as u64) << 16 | COUNT.fetch_add(1, Ordering::Relaxed) as u64;
         let configured = editor.config().explorer.command.clone();
         let (program, mut args) = match configured.split_first() {
             Some((program, args)) => (PathBuf::from(program), args.to_vec()),
@@ -200,10 +218,22 @@ impl Explorer {
                     }
                 };
                 let cwd_file = bridge.dir.join("cwd");
-                (yazi, vec![format!("--cwd-file={}", cwd_file.display())])
+                (
+                    yazi,
+                    vec![
+                        format!("--cwd-file={}", cwd_file.display()),
+                        format!("--client-id={id}"),
+                    ],
+                )
             }
         };
-        args.push(dir.to_string_lossy().into_owned());
+        args.push(entry.to_string_lossy().into_owned());
+        // The `ya` beside it, else on PATH.
+        let ya = program
+            .parent()
+            .map(|bin| bin.join("ya"))
+            .filter(|ya| ya.is_file())
+            .or_else(|| helix_stdx::env::which("ya").ok());
 
         let script = bridge.dir.join("hx").to_string_lossy().into_owned();
         // The script first, as `hx`; then the bundled yazi's `ya`, for plugins.
@@ -238,6 +268,9 @@ impl Explorer {
         )?;
         self.terminal = Some(terminal);
         self.bridge = Some(bridge);
+        self.id = id;
+        self.ya = ya;
+        self.followed = followed;
         Ok(())
     }
 
@@ -274,6 +307,8 @@ impl Explorer {
             return;
         }
 
+        self.follow(editor);
+
         let view = editor.tree.get(editor.tree.focus);
         let here = (view.id, view.doc);
         if editor.explorer.focused {
@@ -293,12 +328,47 @@ impl Explorer {
         }
     }
 
+    /// Shows the first split's file in yazi when it isn't the one it showed last.
+    fn follow(&mut self, editor: &Editor) {
+        let Some(file) = followed_file(editor) else {
+            return;
+        };
+        if self.followed.as_ref() == Some(&file) {
+            return;
+        }
+        self.followed = Some(file.clone());
+        let Some(ya) = self.ya.clone() else {
+            return;
+        };
+        let id = self.id.to_string();
+        // Not waited for here: ya talks to yazi over its socket.
+        std::thread::spawn(move || {
+            let _ = std::process::Command::new(ya)
+                .args(["emit-to", &id, "reveal"])
+                .arg(file)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+        });
+    }
+
     /// The keys, when it has them: all go to yazi but `C-w`, which gives them back to the
-    /// editor and goes on to it (`C-w l` and the rest).
+    /// editor and goes on to it (`C-w l` and the rest), and `Esc`, which gives them back
+    /// unless yazi is asking for something (its prompts show the cursor; there `Esc` is
+    /// yazi's, to cancel).
     pub fn handle_key(&mut self, key: KeyEvent, cx: &mut commands::Context) -> bool {
         if key == ctrl!('w') {
             cx.editor.explorer.focused = false;
             return false;
+        }
+        let prompting = self
+            .terminal
+            .as_ref()
+            .is_some_and(|terminal| terminal.cursor(self.area).0.is_some());
+        if key == key!(Esc) && !prompting {
+            cx.editor.explorer.focused = false;
+            return true;
         }
         if let Some(terminal) = &self.terminal {
             terminal.key(key);
@@ -353,19 +423,6 @@ impl Explorer {
         if area.height < 2 || area.width < 4 {
             return;
         }
-        // A line between it and the views, as between splits.
-        let edge = match editor.config().explorer.position {
-            ExplorerPosition::Left => area.right() - 1,
-            ExplorerPosition::Right => area.x,
-        };
-        let line_style = background.patch(theme.get("ui.window"));
-        for y in area.top()..area.bottom() {
-            surface.set_stringn(edge, y, "│", 1, line_style);
-        }
-        let area = match editor.config().explorer.position {
-            ExplorerPosition::Left => area.clip_right(1),
-            ExplorerPosition::Right => area.clip_left(1),
-        };
         self.area = area;
 
         if self.terminal.is_none() && !self.finished {
