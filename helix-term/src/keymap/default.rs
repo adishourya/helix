@@ -312,6 +312,7 @@ pub fn default() -> HashMap<Mode, KeyTrie> {
                 "u" => unstage_hunk,
                 "r" => revert_hunk,
                 "b" => blame_line,
+                "d" => toggle_inline_diff,
             },
             "r" => rename_symbol,
             "h" => select_references_to_symbol_under_cursor,

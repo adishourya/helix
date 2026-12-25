@@ -472,6 +472,7 @@ impl MappableCommand {
         goto_first_change, "Goto first change",
         goto_last_change, "Goto last change",
         preview_hunk, "Preview change under cursor against diff base",
+        toggle_inline_diff, "Show the changes inline: removed lines above, added lines tinted",
         code_lens, "Run the code lens of the line (run, test, references, ...)",
         global_replace, "Search & replace in workspace folder: edit the matching lines, :w writes them back",
         stage_hunk, "Stage the changes under the selections in git",
@@ -4624,6 +4625,25 @@ fn unstage_hunk(cx: &mut Context) {
 fn revert_hunk(cx: &mut Context) {
     if let Err(err) = typed::reset_diff_changes(cx.editor) {
         cx.editor.set_error(err.to_string());
+    }
+}
+
+fn toggle_inline_diff(cx: &mut Context) {
+    let mut config = (*cx.editor.config()).clone();
+    config.inline_diff = !config.inline_diff;
+    let status = if config.inline_diff {
+        "Inline diff on"
+    } else {
+        "Inline diff off"
+    };
+    match cx
+        .editor
+        .config_events
+        .0
+        .send(helix_view::editor::ConfigEvent::Update(Box::new(config)))
+    {
+        Ok(()) => cx.editor.set_status(status),
+        Err(err) => cx.editor.set_error(err.to_string()),
     }
 }
 

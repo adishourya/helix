@@ -576,6 +576,9 @@ pub struct Config {
     /// top center with a dropdown, key caps in the key info box and richer markdown in docs.
     /// Defaults to false.
     pub fancy: bool,
+    /// Show git hunks inline: removed lines on rows above them, added lines on a background.
+    /// `toggle_inline_diff` (space v d) turns it on and off.
+    pub inline_diff: bool,
     /// Set to `true` to override automatic detection of terminal truecolor support in the event of a false negative. Defaults to `false`.
     pub true_color: bool,
     /// Set to `true` to override automatic detection of terminal undercurl support in the event of a false negative. Defaults to `false`.
@@ -1644,6 +1647,7 @@ impl Default for Config {
             cursor_shape: CursorShapeConfig::default(),
             terminal_block_cursor: false,
             fancy: false,
+            inline_diff: false,
             true_color: false,
             undercurl: false,
             search: SearchConfig::default(),

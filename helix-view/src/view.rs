@@ -694,6 +694,20 @@ impl View {
             }
         }
 
+        // The inline diff's removed lines: below the line before their hunk, above a lens row
+        // of the hunk's first line.
+        if config.inline_diff {
+            let hunks = crate::annotations::diff::inline_hunks(doc);
+            if !hunks.is_empty() {
+                text_annotations.add_line_annotation(Box::new(
+                    crate::annotations::diff::InlineDiffAnnotations::new(
+                        &hunks,
+                        doc.text().slice(..),
+                    ),
+                ));
+            }
+        }
+
         // Before the notebook's outputs: the lens row goes right above its line, below the
         // outputs of the cell before.
         if config.code_lens.enable && !doc.code_lenses.is_empty() {

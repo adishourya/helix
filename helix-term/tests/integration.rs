@@ -25,6 +25,7 @@ mod test {
     mod diagnostic_card;
     mod fancy;
     mod folding;
+    mod inline_diff;
     mod movement;
     mod notebook;
     #[cfg(unix)]

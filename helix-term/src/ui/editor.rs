@@ -125,6 +125,15 @@ impl EditorView {
             }
         }
 
+        // The inline diff's backgrounds: before the cursorline too.
+        let inline_diff = if config.inline_diff {
+            text_decorations::InlineDiff::new(doc, view, theme)
+        } else {
+            None
+        };
+        if let Some(inline_diff) = &inline_diff {
+            decorations.add_decoration(inline_diff.added_lines());
+        }
         if is_focused && config.cursorline {
             decorations.add_decoration(Self::cursorline(doc, view, theme));
         }
@@ -288,6 +297,10 @@ impl EditorView {
         if let Some(outputs) = text_decorations::CellOutputs::new(doc, view, theme, &editor.images)
         {
             decorations.add_decoration(outputs);
+        }
+        // The removed lines: below what the line before the hunk has, above a lens row.
+        if let Some(inline_diff) = inline_diff {
+            decorations.add_decoration(inline_diff);
         }
         // Last: a lens row goes right above its line, after what the line before has below it.
         if config.code_lens.enable {

@@ -7,12 +7,14 @@ use helix_view::editor::CursorCache;
 use crate::ui::document::{LinePos, TextRenderer};
 
 pub use diagnostics::InlineDiagnostics;
+pub use diff::InlineDiff;
 pub use notebook::{CellMarkers, CellOutputs};
 pub use rows::{output_row_style, CommentRows};
 
 pub mod blame;
 pub mod code_lens;
 mod diagnostics;
+mod diff;
 mod notebook;
 mod rows;
 
