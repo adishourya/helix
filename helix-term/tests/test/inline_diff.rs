@@ -87,3 +87,43 @@ async fn removed_lines_show_above_the_added_ones() -> anyhow::Result<()> {
     )
     .await
 }
+
+/// 200 deleted lines are more rows than the screen has: the ones past its bottom aren't drawn
+/// (they used to be drawn off the screen, and helix panicked).
+#[tokio::test(flavor = "multi_thread")]
+async fn removed_rows_past_the_bottom_are_cut_off() -> anyhow::Result<()> {
+    let base: String = (1..=400).map(|n| format!("order_{n} = {n}\n")).collect();
+    let now: String = (1..=400)
+        .filter(|n| !(10..210).contains(n))
+        .map(|n| format!("order_{n} = {n}\n"))
+        .collect();
+    let mut file = tempfile::Builder::new().suffix(".txt").tempfile()?;
+    file.write_all(now.as_bytes())?;
+    file.flush()?;
+    let mut app = AppBuilder::new()
+        .with_config(test_config())
+        .with_file(file.path(), None)
+        .build()?;
+    doc_mut!(app.editor).set_diff_base(base.into_bytes());
+    test_key_sequences(
+        &mut app,
+        vec![
+            (
+                Some("<space>vd"),
+                Some(&|app: &Application| {
+                    let lines = screen_lines(app);
+                    assert!(
+                        lines.iter().any(|l| l.contains("order_10 = 10")),
+                        "{lines:#?}"
+                    );
+                }),
+            ),
+            // down to the last line on the screen and past it
+            (Some("8j"), None),
+            (Some("jjjj"), None),
+            (Some("40j"), None),
+        ],
+        false,
+    )
+    .await
+}

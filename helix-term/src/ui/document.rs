@@ -651,9 +651,11 @@ impl<'a> TextRenderer<'a> {
     }
 
     /// The surface row of row `y` of the text area, or `None` if it is scrolled out of view.
+    /// The screen row of the text's row `y`, if it is in the viewport: rows that decorations
+    /// add below the last line (inline diff, diagnostics) can fall past its bottom.
     pub(crate) fn surface_row(&self, y: u16) -> Option<u16> {
         let row = (y as usize).checked_sub(self.offset.row)?;
-        Some(row as u16 + self.viewport.y)
+        (row < self.viewport.height as usize).then(|| row as u16 + self.viewport.y)
     }
 
     pub fn set_string(&mut self, x: u16, y: u16, string: &str, style: Style) {
@@ -677,6 +679,8 @@ impl<'a> TextRenderer<'a> {
             return;
         };
         area.y = y;
+        // Not past the viewport's bottom either.
+        area.height = area.height.min(self.viewport.bottom() - y);
         self.surface.set_style(area, style);
     }
 
