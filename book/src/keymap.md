@@ -238,6 +238,7 @@ Jumps to various locations.
 | `c`   | Go to the middle of the screen                   | `goto_window_center`       |
 | `b`   | Go to the bottom of the screen                   | `goto_window_bottom`       |
 | `d`   | Go to definition (**LSP**)                       | `goto_definition`          |
+| `P`   | Peek at the definition in a card: `Enter` goes there, `Alt-n`/`Alt-p` cycle (**LSP**) | `peek_definition` |
 | `D`   | Go to declaration (**LSP**)                      | `goto_declaration`         |
 | `y`   | Go to type definition (**LSP**)                  | `goto_type_definition`     |
 | `r`   | Go to references (**LSP**)                       | `goto_reference`           |
@@ -309,7 +310,8 @@ This layer is a kludge of mappings, mostly pickers.
 | -----   | -----------                                                             | -------                                    |
 | `f`     | Open file picker at LSP workspace root                                  | `file_picker`                              |
 | `F`     | Open file picker at current working directory                           | `file_picker_in_current_directory`         |
-| `e`     | Open file explorer at workspace root                                     | `file_explorer`                            |
+| `e`     | Open the [explorer sidebar](./editor.md#editorexplorer-section), or move the keys into or out of it | `toggle_explorer` |
+| `E`     | Open file explorer at workspace root                                     | `file_explorer`                            |
 | `.`     | Open file explorer at current buffer's directory                        | `file_explorer_in_current_buffer_directory`|
 | `b`     | Open buffer picker                                                      | `buffer_picker`                            |
 | `j`     | Open jumplist picker                                                    | `jumplist_picker`                          |
@@ -372,6 +374,7 @@ Accessed by typing `Space` `v` in [normal mode](#normal-mode). The commands work
 | `u`        | Unstage the changes: their lines in the index go back to HEAD's        | `unstage_hunk` |
 | `r`        | Revert the changes in the buffer to the diff base (`:reset-diff-change`) | `revert_hunk` |
 | `b`        | Show blame for the current line                                        | `blame_line`   |
+| `d`        | Show the changes in the text: removed lines in red rows, added in green (`editor.inline-diff`) | `toggle_inline_diff` |
 
 The gutter always compares the buffer with HEAD, so staging doesn't change it; the preview says
 whether a change is staged. A change that overlaps a staged one only partly is refused: use git
@@ -418,6 +421,8 @@ These mappings are in the style of [vim-unimpaired](https://github.com/tpope/vim
 | `[d`     | Go to previous diagnostic (**LSP**)          | `goto_prev_diag`        |
 | `]D`     | Go to last diagnostic in document (**LSP**)  | `goto_last_diag`        |
 | `[D`     | Go to first diagnostic in document (**LSP**) | `goto_first_diag`       |
+| `]w`     | Go to the next error or warning, wrapping around, its message in a card (**LSP**) | `goto_next_problem` |
+| `[w`     | Go to the previous error or warning, wrapping around (**LSP**) | `goto_prev_problem` |
 | `]f`     | Go to next function (**TS**)                 | `goto_next_function`    |
 | `[f`     | Go to previous function (**TS**)             | `goto_prev_function`    |
 | `]t`     | Go to next type definition (**TS**)          | `goto_next_class`       |

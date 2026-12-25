@@ -76,6 +76,8 @@
 | `default-line-ending` | The line ending to use for new documents. Can be `native`, `lf`, `crlf`, `ff`, `cr` or `nel`. `native` uses the platform's native line ending (`crlf` on Windows, otherwise `lf`). | `"native"` |
 | `insert-final-newline` | Whether to automatically insert a trailing line-ending on write if missing | `true` |
 | `fancy` | A look made for modern terminals (ghostty, kitty, dinoterm), see [below](#fancy) | `false` |
+| `inline-diff` | Show git hunks in the text: removed lines as rows on a red background above where they were, added and changed lines on a green one. `space v d` toggles it | `false` |
+| `confirm-quit` | Ask in a card before helix quits (the last `:q`, `:qa`, `:wq` …), listing unsaved buffers and running kernels. The `!` forms never ask | `true` |
 | `atomic-save` | Whether to use atomic operations to write documents to disk. This prevents data loss if the editor is interrupted while writing the file, but may confuse some file watching/hot reloading programs. | `true` |
 | `trim-final-newlines` | Whether to automatically remove line-endings after the final one on write | `false` |
 | `trim-trailing-whitespace` | Whether to automatically remove whitespace preceding line endings on write | `false` |
@@ -334,6 +336,52 @@ Note that the ignore files consulted by the file explorer when `ignore` is set t
 |`git-global` | Enables reading global `.gitignore`, whose path is specified in git's config: `core.excludesfile` option | `false`
 |`git-exclude` | Enables reading `.git/info/exclude` files | `false`
 |`flatten-dirs` | Enables flattening single child directories | `true`
+
+### `[editor.explorer]` Section
+
+The file explorer sidebar, opened with `space e` (the file explorer picker is on `space E`).
+It sits beside the views, on the left or the right, and isn't a split or a buffer: it never
+shows in the bufferline, there's only ever one, and it goes when the last view closes.
+
+```toml
+[editor.explorer]
+position = "right"
+width = 36
+```
+
+| Key | Description | Default |
+|--|--|---------|
+| `position` | `"left"` or `"right"` of the views | `"left"` |
+| `width` | Its width in columns, at most half the screen | `32` |
+| `icons` | [Nerd Font](https://www.nerdfonts.com) icons for files and folders | `true` |
+| `git` | Color names by git status (modified, untracked, conflict …) and mark it on the right; folders show a dot when something inside changed. The branch is in the header | `true` |
+| `hidden` | Show hidden files (`.` toggles them) | `false` |
+| `follow` | Reveal the current buffer's file when it changes | `true` |
+| `external` | The program `-` runs in the selected folder, `{dir}` replaced with it | `["rex-float", "yazi", "{dir}"]` |
+| `trash` | `d` moves to the trash with `gio trash` or `trash-put` when there is one; `false` deletes | `true` |
+
+When the explorer has the keys (after `space e`, a click in it, or `C-w h`/`C-w l` from the
+split next to it):
+
+| Key | Action |
+|--|--|
+| `j` `k`, `C-d` `C-u`, `g` `G` | Move |
+| `l` `h` | Open or close a folder (`l` on a file opens it; `h` goes to the parent) |
+| `Enter`, `v`, `s` | Open the file here, in a vertical split, in a horizontal split |
+| `a` | New file in the selected folder; end the name with `/` for a folder |
+| `r` | Rename: open buffers and language servers follow, a folder's buffers too |
+| `d` | Delete, after a card asks |
+| `y` `x` `p` | Copy, cut, paste into the selected folder (a copy beside its original is named `… copy`) |
+| `Y` | Copy the path, relative to the root, to the clipboard |
+| `/` | Filter by name (folders with matches stay); `Esc` clears it |
+| `.` | Show or hide hidden files |
+| `R` | Read the folders and git status again (also every few seconds) |
+| `o` | Open with the system's app (`xdg-open`) |
+| `-` | Run `external` (yazi) in the folder |
+| `Esc` | Give the keys back to the editor |
+| `q` | Close the explorer |
+
+Keys it doesn't use go to the editor, so `:`, `space` and the rest work as usual.
 
 ### `[editor.buffer-picker]` Section
 

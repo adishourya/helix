@@ -365,6 +365,9 @@ These scopes are used for theming the editor interface:
 | `ui.popup.info`                   | Prompt for multiple key options                                                                |
 | `ui.popup.shadow`                 | Drop shadow of popups, menus and pickers (see `editor.popup`)                                  |
 | `ui.popup.card`                   | With `editor.fancy`, the cards popups, menus and pickers are drawn as (else a step from `ui.background`) |
+| `ui.sidebar`                      | The file explorer sidebar (else the cards' background)                                        |
+| `diff.plus.line`                  | With `editor.inline-diff`, added and changed lines (else `diff.plus` blended into the background) |
+| `diff.minus.line`                 | With `editor.inline-diff`, the removed lines' rows (else `diff.minus` blended into the background) |
 | `ui.popup.rule`                   | With `editor.fancy`, thin rules inside cards (else the card's background, a step lighter)      |
 | `ui.keycap`                       | With `editor.fancy`, the key caps of the key info card                                         |
 | `ui.sticky-scroll`                | Lines pinned at the top of views by `editor.sticky-scroll`                                     |

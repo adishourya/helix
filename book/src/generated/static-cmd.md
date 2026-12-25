@@ -101,7 +101,9 @@
 | `file_picker` | Open file picker | normal: `` <space>f ``, select: `` <space>f `` |
 | `file_picker_in_current_buffer_directory` | Open file picker at current buffer's directory |  |
 | `file_picker_in_current_directory` | Open file picker at current working directory | normal: `` <space>F ``, select: `` <space>F `` |
-| `file_explorer` | Open file explorer in workspace root | normal: `` <space>e ``, select: `` <space>e `` |
+| `file_explorer` | Open file explorer in workspace root | normal: `` <space>E ``, select: `` <space>E `` |
+| `toggle_explorer` | Open the file explorer sidebar, or move the keys into or out of it | normal: `` <space>e ``, select: `` <space>e `` |
+| `close_explorer` | Close the file explorer sidebar |  |
 | `file_explorer_in_current_buffer_directory` | Open file explorer at current buffer's directory | normal: `` <space>. ``, select: `` <space>. `` |
 | `file_explorer_in_current_directory` | Open file explorer at current working directory |  |
 | `code_action` | Perform code action | normal: `` <space>a ``, select: `` <space>a `` |
@@ -126,6 +128,7 @@
 | `select_mode` | Enter selection extend mode | normal: `` v `` |
 | `exit_select_mode` | Exit selection mode | select: `` <esc> `` |
 | `goto_definition` | Goto definition | normal: `` gd ``, select: `` gd `` |
+| `peek_definition` | Peek at the definition in a card (Enter goes there) | normal: `` gP ``, select: `` gP `` |
 | `goto_declaration` | Goto declaration | normal: `` gD ``, select: `` gD `` |
 | `add_newline_above` | Add newline above | normal: `` [<space> ``, select: `` [<space> `` |
 | `add_newline_below` | Add newline below | normal: `` ]<space> ``, select: `` ]<space> `` |
@@ -152,6 +155,8 @@
 | `extend_to_last_line` | Extend to last line | select: `` ge `` |
 | `goto_first_diag` | Goto first diagnostic | normal: `` [D ``, select: `` [D `` |
 | `goto_last_diag` | Goto last diagnostic | normal: `` ]D ``, select: `` ]D `` |
+| `goto_next_problem` | Goto next error or warning (wraps around) | normal: `` ]w ``, select: `` ]w `` |
+| `goto_prev_problem` | Goto previous error or warning (wraps around) | normal: `` [w ``, select: `` [w `` |
 | `goto_next_diag` | Goto next diagnostic | normal: `` ]d ``, select: `` ]d `` |
 | `goto_prev_diag` | Goto previous diagnostic | normal: `` [d ``, select: `` [d `` |
 | `goto_next_change` | Goto next change | normal: `` ]g ``, select: `` ]g `` |
@@ -159,6 +164,7 @@
 | `goto_first_change` | Goto first change | normal: `` [G ``, select: `` [G `` |
 | `goto_last_change` | Goto last change | normal: `` ]G ``, select: `` ]G `` |
 | `preview_hunk` | Preview change under cursor against diff base | normal: `` <space>H ``, `` <space>vH ``, `` <space>vp ``, select: `` <space>H ``, `` <space>vH ``, `` <space>vp `` |
+| `toggle_inline_diff` | Show the changes inline: removed lines above, added lines tinted | normal: `` <space>vd ``, select: `` <space>vd `` |
 | `code_lens` | Run the code lens of the line (run, test, references, ...) | normal: `` <space>l ``, select: `` <space>l `` |
 | `global_replace` | Search & replace in workspace folder: edit the matching lines, :w writes them back | normal: `` <space>x ``, select: `` <space>x `` |
 | `stage_hunk` | Stage the changes under the selections in git | normal: `` <space>vs ``, select: `` <space>vs `` |
