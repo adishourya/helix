@@ -6434,6 +6434,14 @@ fn vsplit_new(cx: &mut Context) {
 
 fn wclose(cx: &mut Context) {
     if cx.editor.tree.views().count() == 1 {
+        let mut cx = compositor::Context {
+            editor: cx.editor,
+            jobs: cx.jobs,
+            scroll: None,
+        };
+        if typed::ask_before_quitting(&mut cx) {
+            return;
+        }
         if let Err(err) = typed::buffers_remaining_impl(cx.editor) {
             cx.editor.set_error(err.to_string());
             return;

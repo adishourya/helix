@@ -317,6 +317,8 @@ pub fn test_editor_config() -> helix_view::editor::Config {
             enable: false,
             ..Default::default()
         },
+        // Tests quit without being asked (test::quit_card asks).
+        confirm_quit: false,
         // Don't let periodic auto-reload checks race with tests that modify files on disk.
         auto_reload: AutoReload {
             interval: 0,

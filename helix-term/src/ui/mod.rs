@@ -1,5 +1,6 @@
 mod breadcrumbs;
 mod completion;
+pub mod confirm;
 pub mod diagnostic_card;
 mod document;
 pub(crate) mod editor;

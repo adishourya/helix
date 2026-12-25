@@ -986,6 +986,7 @@ async fn edit_file_with_content(file_content: &[u8]) -> anyhow::Result<()> {
             .with_config(Config {
                 editor: helix_view::editor::Config {
                     insert_final_newline: false,
+                    confirm_quit: false,
                     ..Default::default()
                 },
                 ..Default::default()

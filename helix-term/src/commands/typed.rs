@@ -118,6 +118,9 @@ fn quit(cx: &mut compositor::Context, _args: Args, event: PromptEvent) -> anyhow
 
     // last view and we have unsaved changes
     if cx.editor.tree.views().count() == 1 {
+        if ask_before_quitting(cx) {
+            return Ok(());
+        }
         buffers_remaining_impl(cx.editor)?
     }
 
@@ -841,6 +844,89 @@ fn force_write_quit(
     force_quit(cx, Args::default(), event)
 }
 
+/// With `editor.confirm-quit`: puts up a card asking whether to quit helix, and says so.
+/// It names the unsaved buffers (offering to write them first, or to drop them) and the
+/// notebooks with a running kernel. Answering yes quits.
+pub(super) fn ask_before_quitting(cx: &mut compositor::Context) -> bool {
+    if !cx.editor.config().confirm_quit {
+        return false;
+    }
+    let unsaved: Vec<String> = cx
+        .editor
+        .documents()
+        .filter(|doc| doc.is_modified())
+        .map(|doc| doc.display_name().into_owned())
+        .collect();
+    let kernels: Vec<String> = cx
+        .editor
+        .kernels
+        .keys()
+        .filter_map(|id| cx.editor.document(*id))
+        .map(|doc| doc.display_name().into_owned())
+        .collect();
+    let callback = async move {
+        let call: job::Callback = Callback::EditorCompositor(Box::new(
+            move |_editor: &mut Editor, compositor: &mut Compositor| {
+                compositor.replace_or_push("confirm-quit", quit_card(unsaved, kernels));
+            },
+        ));
+        Ok(call)
+    };
+    cx.jobs.callback(callback);
+    true
+}
+
+/// The card [`ask_before_quitting`] puts up.
+fn quit_card(unsaved: Vec<String>, kernels: Vec<String>) -> ui::confirm::Confirm {
+    use ui::confirm::{Choice, Confirm};
+    let mut lines = Vec::new();
+    if !unsaved.is_empty() {
+        lines.push(match unsaved.len() {
+            1 => "1 buffer isn't saved:".to_string(),
+            n => format!("{n} buffers aren't saved:"),
+        });
+        lines.extend(unsaved.iter().map(|name| format!("  • {name}")));
+    }
+    if !kernels.is_empty() {
+        lines.push(format!("Kernels running for: {}", kernels.join(", ")));
+    }
+    let quit = |cx: &mut compositor::Context| {
+        if let Err(err) = quit_all_impl(cx, true) {
+            cx.editor.set_error(err.to_string());
+        }
+    };
+    let choices = if unsaved.is_empty() {
+        vec![Choice::new('y', "Quit", quit), Choice::cancel('n', "Stay")]
+    } else {
+        vec![
+            Choice::new(
+                'w',
+                "Save all and quit",
+                move |cx: &mut compositor::Context| {
+                    let written = write_all_impl(
+                        cx,
+                        WriteAllOptions {
+                            force: false,
+                            write_scratch: false,
+                            auto_format: true,
+                            code_actions: true,
+                        },
+                    )
+                    .and_then(|()| cx.block_try_flush_writes())
+                    .and_then(|()| buffers_remaining_impl(cx.editor));
+                    match written {
+                        Ok(()) => quit(cx),
+                        Err(err) => cx.editor.set_error(err.to_string()),
+                    }
+                },
+            ),
+            Choice::new('d', "Quit without saving", quit),
+            Choice::cancel('n', "Stay"),
+        ]
+    };
+    Confirm::new("confirm-quit", "Quit helix?", lines, choices)
+}
+
 /// Results in an error if there are modified buffers remaining and sets editor
 /// error, otherwise returns `Ok(())`. If the current document is unmodified,
 /// and there are modified documents, switches focus to one of them.
@@ -1082,6 +1168,9 @@ fn force_write_all_quit(
 fn quit_all_impl(cx: &mut compositor::Context, force: bool) -> anyhow::Result<()> {
     cx.block_try_flush_writes()?;
     if !force {
+        if ask_before_quitting(cx) {
+            return Ok(());
+        }
         buffers_remaining_impl(cx.editor)?;
     }
 
