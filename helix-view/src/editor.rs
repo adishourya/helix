@@ -109,6 +109,8 @@ pub struct ExplorerConfig {
     /// The program it runs, with its arguments; empty: the yazi that comes with helix. The
     /// folder to show is added at the end.
     pub command: Vec<String>,
+    /// Open it when helix starts (the keys stay with the files).
+    pub open_on_startup: bool,
 }
 
 impl Default for ExplorerConfig {
@@ -117,6 +119,7 @@ impl Default for ExplorerConfig {
             position: ExplorerPosition::Left,
             width: 32,
             command: Vec::new(),
+            open_on_startup: false,
         }
     }
 }

@@ -25,7 +25,10 @@ use super::*;
 const FAKE_YAZI: &str = r#"#!/bin/sh
 for a; do entry=$a; done
 if [ -f "$entry" ]; then cd "$(dirname "$entry")"; else cd "$entry"; fi
+bin=$(dirname "$0")
+cp "$YAZI_CONFIG_HOME/theme.toml" "$bin/theme.seen" 2>/dev/null
 printf '\033[?25lyazi in %s\r\n' "$(basename "$PWD")"
+[ -f "$bin/hover" ] && printf '\033[%sm hovered \033[0m\r\n' "$(cat "$bin/hover")"
 stty raw -echo
 while c=$(dd bs=1 count=1 2>/dev/null); do
   case "$c" in
@@ -85,9 +88,20 @@ impl Run {
         position: ExplorerPosition,
         command: Vec<String>,
     ) -> anyhow::Result<Self> {
+        Self::configured(dir, file, position, command, |_| {})
+    }
+
+    fn configured(
+        dir: &Path,
+        file: &str,
+        position: ExplorerPosition,
+        command: Vec<String>,
+        change: impl FnOnce(&mut helix_term::config::Config),
+    ) -> anyhow::Result<Self> {
         let mut config = test_config();
         config.editor.explorer.position = position;
         config.editor.explorer.command = command;
+        change(&mut config);
         let app = AppBuilder::new()
             .with_config(config)
             .with_file(dir.join(file), None)
@@ -337,5 +351,109 @@ async fn it_follows_the_first_splits_file() -> anyhow::Result<()> {
         "{}",
         ya_log(dir.path())
     );
+    run.close().await
+}
+
+/// The screen's text in columns `x..` of row `y`.
+fn row_from(app: &Application, y: u16, x: u16) -> String {
+    let screen = app.screen();
+    (x..screen.area.right())
+        .map(|x| screen[(x, y)].symbol.to_string())
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn on_the_right_the_bars_go_past_it_to_the_edge() -> anyhow::Result<()> {
+    let dir = project();
+    let mut run = Run::configured(
+        dir.path(),
+        "notes.txt",
+        ExplorerPosition::Right,
+        fake_yazi(dir.path()),
+        |config| config.editor.scrollbar = true,
+    )?;
+    run.press("<space>e<C-w>").await?;
+    run.until("showed yazi", |app| shows(app, "yazi in ")).await;
+    let width = run.app.editor.config().explorer.width;
+    let screen = run.app.screen().area;
+    let (view, doc) = current_ref!(run.app.editor);
+    // yazi, then the scrollbar in the screen's last column; the text right up to yazi
+    let sidebar_x = screen.right() - 1 - width;
+    assert!(row_from(&run.app, 0, sidebar_x).starts_with("yazi in "));
+    assert_eq!(
+        Some(screen.right() - 1),
+        view.scrollbar_area().map(|bar| bar.x)
+    );
+    assert_eq!(sidebar_x, view.inner_area(doc).right());
+    // the statusline (the row above the command line) goes on under yazi to the edge
+    let statusline_y = screen.bottom() - 2;
+    assert_eq!(view.area.bottom() - 1, statusline_y);
+    let under_yazi = row_from(&run.app, statusline_y, sidebar_x);
+    assert!(
+        !under_yazi.trim_end().is_empty(),
+        "nothing of the statusline under yazi: {:?}",
+        screen_lines(&run.app)[statusline_y as usize]
+    );
+    // and yazi ends above it
+    assert!(!row_from(&run.app, statusline_y, sidebar_x).contains("got"));
+    run.close().await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn it_can_open_when_helix_starts() -> anyhow::Result<()> {
+    let dir = project();
+    let mut run = Run::configured(
+        dir.path(),
+        "notes.txt",
+        ExplorerPosition::Left,
+        fake_yazi(dir.path()),
+        |config| config.editor.explorer.open_on_startup = true,
+    )?;
+    run.until("showed yazi", |app| shows(app, "yazi in ")).await;
+    // the keys are the file's
+    assert!(!run.app.editor.explorer.focused);
+    run.press("d").await?;
+    let (_, doc) = current_ref!(run.app.editor);
+    assert_eq!("uy pens\n", doc.text().to_string());
+    run.close().await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn yazi_gets_the_themes_colors_and_hides_its_cursor_row_without_the_keys(
+) -> anyhow::Result<()> {
+    use helix_view::graphics::Color;
+    let dir = project();
+    let mut run = Run::new(dir.path(), "notes.txt", ExplorerPosition::Left)?;
+    // yazi draws the file under its cursor in the theme's ui.menu.selected background
+    let hovered = run.app.editor.theme.get("ui.menu.selected").bg;
+    let Some(Color::Rgb(r, g, b)) = hovered else {
+        panic!("the default theme's ui.menu.selected: {hovered:?}");
+    };
+    std::fs::write(dir.path().join("bin/hover"), format!("48;2;{r};{g};{b}"))?;
+    run.press("<space>e").await?;
+    run.until("showed yazi", |app| shows(app, "hovered")).await;
+    let seen = std::fs::read_to_string(dir.path().join("bin/theme.seen"))?;
+    let theme: toml::Table = seen.parse()?;
+    assert_eq!(
+        Some(format!("#{r:02x}{g:02x}{b:02x}").as_str()),
+        theme["indicator"]["current"]["bg"].as_str(),
+        "{seen}"
+    );
+    let row = screen_lines(&run.app)
+        .iter()
+        .position(|line| line.contains("hovered"))
+        .unwrap() as u16;
+    let bg = |app: &Application| app.screen()[(2, row)].bg;
+    // with the keys: the row is highlighted
+    assert_eq!(Color::Rgb(r, g, b), bg(&run.app));
+    // without them: not
+    run.press("<esc>").await?;
+    run.until("hid the row", |app| bg(app) != Color::Rgb(r, g, b))
+        .await;
+    assert!(shows(&run.app, "hovered"));
+    // back: again
+    run.press("<space>e").await?;
+    run.until("showed the row", |app| bg(app) == Color::Rgb(r, g, b))
+        .await;
     run.close().await
 }

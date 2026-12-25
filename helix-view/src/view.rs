@@ -160,6 +160,9 @@ pub struct View {
     pub breadcrumbs: bool,
     /// Whether a scrollbar takes up the last column.
     pub scrollbar: bool,
+    /// The screen column of the scrollbar when it isn't the view's last column: past the
+    /// explorer beside the view, at the screen's edge. The text then keeps that column.
+    pub scrollbar_x: Option<u16>,
     /// The last search and the document version it was made at. Its matches on screen are
     /// highlighted until the selection is collapsed or the document changes.
     pub search_highlight: Option<(helix_stdx::rope::Regex, i32)>,
@@ -200,6 +203,7 @@ impl View {
             gutters,
             breadcrumbs: false,
             scrollbar: false,
+            scrollbar_x: None,
             search_highlight: None,
             diagnostics_handler: DiagnosticsHandler::new(),
         }
@@ -246,6 +250,9 @@ impl View {
     /// statusline.
     pub fn text_area(&self) -> Rect {
         let area = self.area.clip_top(self.header_height()).clip_bottom(1); // -1 for statusline
+        if self.scrollbar_x.is_some() {
+            return area;
+        }
         area.clip_right(self.scrollbar_area().map_or(0, |bar| bar.width))
     }
 
@@ -260,7 +267,10 @@ impl View {
             return None;
         }
         let area = self.area.clip_top(self.header_height()).clip_bottom(1);
-        Some(area.clip_left(area.width - 1))
+        match self.scrollbar_x {
+            Some(x) => Some(Rect::new(x, area.y, 1, area.height)),
+            None => Some(area.clip_left(area.width - 1)),
+        }
     }
 
     /// The document lines hidden by this view's folds, as sorted, disjoint inclusive ranges.

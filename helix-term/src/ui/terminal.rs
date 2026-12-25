@@ -305,7 +305,9 @@ impl Terminal {
     }
 
     /// Draws it in `area`; `default` is the style of cells with the terminal's default colors.
-    pub fn render(&self, area: Rect, surface: &mut Surface, default: Style) {
+    /// Cells with `hide`'s background are drawn as default ones, and the rounded ends drawn
+    /// in it (a text-colored highlight goes, its text stays).
+    pub fn render(&self, area: Rect, surface: &mut Surface, default: Style, hide: Option<Color>) {
         if let (Some(Color::Rgb(r, g, b)), Some(Color::Rgb(br, bg, bb))) = (default.fg, default.bg)
         {
             *self.listener.colors.lock().unwrap() = (
@@ -357,6 +359,16 @@ impl Terminal {
                 fg = fg.or(default.bg);
                 bg = bg.or(default.fg);
             }
+            let mut c = if cell.c == '\0' { ' ' } else { cell.c };
+            let mut plain = false;
+            if let Some(hide) = hide {
+                if bg == Some(hide) {
+                    (fg, bg) = (default.fg, default.bg);
+                    plain = true;
+                } else if fg == Some(hide) && (bg.is_none() || bg == default.bg) {
+                    c = ' ';
+                }
+            }
             let mut modifier = Modifier::empty();
             for (flag, m) in [
                 (Flags::BOLD, Modifier::BOLD),
@@ -365,7 +377,7 @@ impl Terminal {
                 (Flags::STRIKEOUT, Modifier::CROSSED_OUT),
                 (Flags::HIDDEN, Modifier::HIDDEN),
             ] {
-                if cell.flags.contains(flag) {
+                if cell.flags.contains(flag) && !(plain && m == Modifier::BOLD) {
                     modifier |= m;
                 }
             }
@@ -379,7 +391,6 @@ impl Terminal {
                 style = style.underline_style(helix_view::graphics::UnderlineStyle::Line);
             }
             let (x, y) = (area.x + column as u16, area.y + line as u16);
-            let c = if cell.c == '\0' { ' ' } else { cell.c };
             let surface_cell = &mut surface[(x, y)];
             surface_cell.set_char(c);
             surface_cell.set_style(style);
@@ -424,8 +435,9 @@ fn indexed(index: u8) -> Color {
         4 => Color::Blue,
         5 => Color::Magenta,
         6 => Color::Cyan,
-        7 => Color::Gray,
-        8 => Color::LightGray,
+        // helix's Gray is the bright black, its LightGray the white.
+        7 => Color::LightGray,
+        8 => Color::Gray,
         9 => Color::LightRed,
         10 => Color::LightGreen,
         11 => Color::LightYellow,
@@ -565,7 +577,7 @@ mod test {
         let mut surface = Surface::empty(area);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         let text = loop {
-            terminal.render(area, &mut surface, Style::default());
+            terminal.render(area, &mut surface, Style::default(), None);
             let text: String = (0..30)
                 .map(|x| surface[(x, 0)].symbol.to_string())
                 .collect();

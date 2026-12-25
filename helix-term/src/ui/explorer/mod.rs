@@ -26,6 +26,8 @@ use tui::buffer::Buffer as Surface;
 
 use crate::commands;
 use crate::ui::terminal::Terminal;
+
+mod yazi_theme;
 use crate::{ctrl, key};
 
 /// The sidebar's width in a screen `total` columns wide: as configured, at most half.
@@ -33,15 +35,38 @@ pub fn width(editor: &Editor, total: u16) -> u16 {
     editor.config().explorer.width.min(total / 2)
 }
 
-/// Where the sidebar goes in `area` and what's left for the rest.
-pub fn split(editor: &Editor, area: Rect) -> (Rect, Rect) {
+/// Where the explorer and the views go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Layout {
+    /// yazi: between the bufferline and the statuslines' row.
+    pub sidebar: Rect,
+    /// The views.
+    pub views: Rect,
+    /// On the right: the screen's last column, where the views beside it draw their scrollbar.
+    pub scrollbar_x: Option<u16>,
+}
+
+/// The explorer's layout in `area`, the views' area (the bufferline and command line taken
+/// off). The bars go past it: the statuslines of the views beside it go on under it (their row
+/// is the last), and on the right their scrollbar is at the screen's edge.
+pub fn layout(editor: &Editor, area: Rect) -> Layout {
+    let config = editor.config();
     let width = width(editor, area.width);
-    match editor.config().explorer.position {
-        ExplorerPosition::Left => (area.with_width(width), area.clip_left(width)),
-        ExplorerPosition::Right => (
-            Rect::new(area.right() - width, area.y, width, area.height),
-            area.clip_right(width),
-        ),
+    let height = area.height.saturating_sub(1);
+    match config.explorer.position {
+        ExplorerPosition::Left => Layout {
+            sidebar: Rect::new(area.x, area.y, width, height),
+            views: area.clip_left(width),
+            scrollbar_x: None,
+        },
+        ExplorerPosition::Right => {
+            let bar = u16::from(config.scrollbar);
+            Layout {
+                sidebar: Rect::new(area.right() - bar - width, area.y, width, height),
+                views: area.clip_right(width + bar),
+                scrollbar_x: (bar == 1).then(|| area.right() - 1),
+            }
+        }
     }
 }
 
@@ -173,6 +198,10 @@ pub struct Explorer {
     ya: Option<PathBuf>,
     /// The file yazi was last told to show (or started on).
     followed: Option<PathBuf>,
+    /// The helix theme yazi's colors come from, and the background of the file under its
+    /// cursor, hidden while the editor has the keys.
+    theme: String,
+    hovered: Option<helix_view::graphics::Color>,
 }
 
 /// The file of the first split (top left): the one the explorer follows.
@@ -235,6 +264,11 @@ impl Explorer {
             .filter(|ya| ya.is_file())
             .or_else(|| helix_stdx::env::which("ya").ok());
 
+        // The user's yazi config, its colors the theme's.
+        let colors = yazi_theme::Colors::new(&editor.theme);
+        let config_dir = bridge.dir.join("yazi");
+        yazi_theme::write_config(&config_dir, &colors)?;
+
         let script = bridge.dir.join("hx").to_string_lossy().into_owned();
         // The script first, as `hx`; then the bundled yazi's `ya`, for plugins.
         let mut path = vec![bridge.dir.clone()];
@@ -251,6 +285,10 @@ impl Explorer {
             ),
             // One column, as `yy` (`YAZI_SOLO=1 yazi`): an init.lua can look at it.
             ("YAZI_SOLO".to_string(), "1".to_string()),
+            (
+                "YAZI_CONFIG_HOME".to_string(),
+                config_dir.to_string_lossy().into_owned(),
+            ),
             ("EDITOR".to_string(), script.clone()),
             ("VISUAL".to_string(), script),
             (
@@ -271,6 +309,8 @@ impl Explorer {
         self.id = id;
         self.ya = ya;
         self.followed = followed;
+        self.theme = editor.theme.name().to_string();
+        self.hovered = colors.hovered.bg;
         Ok(())
     }
 
@@ -425,6 +465,11 @@ impl Explorer {
         }
         self.area = area;
 
+        // Another theme: yazi again, in its colors (on the same file).
+        if self.terminal.is_some() && self.theme != editor.theme.name() {
+            self.terminal = None;
+            self.bridge = None;
+        }
         if self.terminal.is_none() && !self.finished {
             if let Err(err) = self.start(editor, area) {
                 editor.set_error(format!("The explorer can't start: {err}"));
@@ -438,7 +483,9 @@ impl Explorer {
         self.sync(editor);
         if let Some(terminal) = &mut self.terminal {
             terminal.resize(area.width, area.height);
-            terminal.render(area, surface, text);
+            // While the editor has the keys, no file is under yazi's cursor.
+            let hide = self.hovered.filter(|_| !editor.explorer.focused);
+            terminal.render(area, surface, text, hide);
         }
     }
 }
