@@ -7,6 +7,12 @@ To override global configuration parameters, create a `config.toml` file located
 
 > 💡 You can easily open the config file by typing `:config-open` within Helix normal mode.
 
+This fork starts from its own config, [`helix-term/src/starter-config.toml`](https://github.com/adishourya/helix/blob/master/helix-term/src/starter-config.toml):
+the `blackCurrent` theme, relative line numbers, cards for popups, the `-` menu and more.
+Your `config.toml` goes on top of it. A value you set replaces the starter's, a table is
+merged key by key, a list replaces the starter's list, and a key binding replaces that
+binding (or that whole menu, if you bind the menu's key to a command).
+
 Example config:
 
 ```toml

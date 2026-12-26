@@ -77,6 +77,34 @@ impl Display for ConfigLoadError {
     }
 }
 
+/// This fork's starting config: what a new user gets, under their own config.toml.
+pub const STARTER: &str = include_str!("starter-config.toml");
+
+/// The user's config.toml on top of [`STARTER`], as one document.
+fn over_starter(global: &str) -> Result<String, ConfigLoadError> {
+    let starter: toml::Value = toml::from_str(STARTER).expect("the starter config is valid");
+    let global: toml::Value = toml::from_str(global).map_err(ConfigLoadError::BadConfig)?;
+    let merged = overlay(starter, global);
+    Ok(toml::to_string(&merged).expect("a TOML table serializes"))
+}
+
+/// `top` over `base`: tables are merged key by key, anything else (arrays too) is replaced.
+fn overlay(base: toml::Value, top: toml::Value) -> toml::Value {
+    match (base, top) {
+        (toml::Value::Table(mut base), toml::Value::Table(top)) => {
+            for (key, value) in top {
+                let value = match base.remove(&key) {
+                    Some(below) => overlay(below, value),
+                    None => value,
+                };
+                base.insert(key, value);
+            }
+            toml::Value::Table(base)
+        }
+        (_, top) => top,
+    }
+}
+
 impl Config {
     pub fn load(
         global: Result<&String, ConfigLoadError>,
@@ -140,8 +168,13 @@ impl Config {
     }
 
     pub fn load_default() -> Result<Config, ConfigLoadError> {
-        let global_config =
-            fs::read_to_string(helix_loader::config_file()).map_err(ConfigLoadError::Error)?;
+        // No config.toml yet is fine: the starter config is all there is.
+        let global_config = match fs::read_to_string(helix_loader::config_file()) {
+            Ok(file) => file,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(err) => return Err(ConfigLoadError::Error(err)),
+        };
+        let global_config = over_starter(&global_config)?;
         let local_config = fs::read_to_string(helix_loader::workspace_config_file())
             .map_err(ConfigLoadError::Error);
 
@@ -230,6 +263,56 @@ mod tests {
         // From the Default trait
         let default_keys = Config::default().keys;
         assert_eq!(default_keys, keymap::default());
+    }
+
+    #[test]
+    fn the_starter_config_loads() {
+        let config = Config::load_test(&over_starter("").unwrap());
+        assert_eq!(config.theme.unwrap().choose(None), "blackCurrent");
+        assert!(config.editor.fancy && config.editor.cursorline);
+        // the theme it names, and the ones its -t menu names, are shipped
+        let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime/themes");
+        for theme in [
+            "blackCurrent",
+            "whiteCurrent",
+            "chocolate",
+            "everforest_light",
+            "jetbrains_dark",
+        ] {
+            assert!(themes.join(format!("{theme}.toml")).exists(), "{theme}");
+        }
+    }
+
+    #[test]
+    fn a_users_config_goes_over_the_starter() {
+        let user = r#"
+            theme = "base16_terminal"
+            [editor]
+            scrolloff = 5
+            [editor.gutters]
+            layout = ["diff"]
+            [keys.normal."-"]
+            w = ":write-all"
+        "#;
+        let config = Config::load_test(&over_starter(user).unwrap());
+        assert_eq!(config.theme.unwrap().choose(None), "base16_terminal");
+        assert_eq!(config.editor.scrolloff, 5);
+        // what the user didn't set stays as the starter has it
+        assert!(config.editor.cursorline);
+        // a list is replaced, not added to
+        assert_eq!(config.editor.gutters.layout.len(), 1);
+        // a binding replaces that binding; the rest of the menu stays
+        let key = |k: &str| k.parse::<helix_view::input::KeyEvent>().unwrap();
+        let minus = config.keys[&Mode::Normal].search(&[key("-")]).unwrap();
+        let KeyTrie::Node(minus) = minus else {
+            panic!("- is a menu")
+        };
+        assert!(minus.contains_key(&key("x")));
+        assert_eq!(
+            minus[&key("w")],
+            KeyTrie::MappableCommand(":write-all".parse().unwrap())
+        );
+        assert!(over_starter("editor = ").is_err());
     }
 
     #[test]

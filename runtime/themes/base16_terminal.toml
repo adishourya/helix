@@ -1,55 +1,144 @@
 # Author: NNB <nnbnh@protonmail.com>
+# Reworked after blackCurrent (a fork of Fleet Dark): the same roles, drawn only
+# with the terminal's own 16 colors, so it follows whatever palette the terminal
+# has. No background is set: the terminal's shows through.
+#
+#   black          surfaces: cards, menus, the statusline, the cursorline
+#   gray           quiet text: comments, line numbers, hints, guides
+#   (default)      text: the terminal's own foreground
+#   blue           the accent: the current tab, insert mode, the selected row's mark
 
-"ui.menu" = { fg = "light-gray", bg = "gray" }
-"ui.menu.selected" = { modifiers = ["reversed"] }
-"ui.linenr" = { fg = "light-gray", bg = "black" }
-"ui.popup" = { bg = "black" }
-"ui.window" = { bg = "black" }
-"ui.linenr.selected" = { fg = "white", bg = "black", modifiers = ["bold"] }
-"ui.selection" = { fg = "gray", modifiers = ["reversed"] }
-"comment" = { fg = "light-gray", modifiers = ["italic"] }
-"ui.statusline" = { fg = "white", bg = "black" }
-"ui.statusline.inactive" = { fg = "gray", bg = "black" }
-"ui.help" = { fg = "white", bg = "black" }
-"ui.cursor" = { fg = "light-gray", modifiers = ["reversed"] }
-"ui.cursor.primary" = { fg = "light-gray", modifiers = ["reversed"] }
-"ui.virtual.whitespace" = "light-gray"
-"ui.virtual.jump-label" = { fg = "blue", modifiers = ["bold", "underlined"] }
-"ui.virtual.ruler" = { bg = "black" }
-"variable" = "light-red"
+# ── syntax ───────────────────────────────────────────────────────────────────
+
+"attribute" = "green"
+
+"type" = "light-blue"
+"type.builtin" = "light-blue"
+"constructor" = "yellow"
+
+"constant" = "magenta"
+"constant.builtin.boolean" = "cyan"
+"constant.character" = "yellow"
+"constant.character.escape" = "cyan"
 "constant.numeric" = "yellow"
-"constant" = "yellow"
-"attribute" = "yellow"
-"type" = "light-yellow"
-"ui.cursor.match" = { fg = "light-yellow", modifiers = ["underlined"] }
-"string"  = "light-green"
-"variable.other.member" = "light-green"
-"constant.character.escape" = "light-cyan"
-"function" = "light-blue"
-"constructor" = "light-blue"
-"special" = "light-blue"
-"keyword" = "light-magenta"
-"label" = "light-magenta"
-"namespace" = "light-magenta"
 
-"markup.heading" = "light-blue"
-"markup.list" = "light-red"
-"markup.bold" = { fg = "light-yellow", modifiers = ["bold"] }
-"markup.italic" = { fg = "light-magenta", modifiers = ["italic"] }
+"string" = "light-magenta"
+"string.regexp" = "cyan"
+"string.special" = { fg = "yellow", modifiers = ["underlined"] }
+
+"comment" = { fg = "gray", modifiers = ["italic"] }
+
+"variable.builtin" = "light-red"
+"variable.other.member" = "magenta"
+"label" = "yellow"
+"keyword" = "cyan"
+"function" = "yellow"
+"function.builtin" = "green"
+"function.macro" = "green"
+"function.special" = "green"
+"tag" = "light-blue"
+"special" = "green"
+"namespace" = "light-blue"
+
+"markup.heading" = { fg = "cyan", modifiers = ["bold"] }
+"markup.list" = "cyan"
+"markup.bold" = { modifiers = ["bold"] }
+"markup.italic" = { modifiers = ["italic"] }
 "markup.strikethrough" = { modifiers = ["crossed_out"] }
-"markup.link.url" = { fg = "yellow", modifiers = ["underlined"] }
-"markup.link.text" = "light-red"
-"markup.quote" = "light-cyan"
-"markup.raw" = "light-green"
+"markup.link.url" = { fg = "light-magenta", modifiers = ["italic", "underlined"] }
+"markup.link.text" = "cyan"
+"markup.link.label" = "magenta"
+"markup.quote" = { fg = "gray", modifiers = ["italic"] }
+"markup.raw" = "light-magenta"
+"markup.raw.inline" = "cyan"
 
-"diff.plus" = "light-green"
-"diff.delta" = "yellow"
-"diff.minus" = "light-red"
+"diff.plus" = "green"
+"diff.minus" = "red"
+"diff.delta" = "blue"
+# editor.inline-diff: the rows themselves (named colors can't be blended)
+"diff.plus.line" = { bg = "black" }
+"diff.minus.line" = { fg = "red", bg = "black" }
 
-"diagnostic" = { modifiers = ["underlined"] }
-"ui.gutter" = { bg = "black" }
-"info" = "light-blue"
+# ── the editor ───────────────────────────────────────────────────────────────
+
+"ui.cursor" = { modifiers = ["reversed"] }
+"ui.cursor.match" = { modifiers = ["bold", "underlined"] }
+"ui.selection" = { bg = "black" }
+"ui.selection.primary" = { bg = "gray" }
+"ui.cursorline" = { bg = "black" }
+"ui.highlight.search" = { underline = { color = "yellow", style = "line" } }
+
+"ui.linenr" = "gray"
+"ui.linenr.selected" = { fg = "light-gray", modifiers = ["bold"] }
+"ui.gutter.separator" = "gray"
+"ui.sticky-scroll" = { bg = "black" }
+
+"ui.virtual" = "gray"
+"ui.virtual.whitespace" = "gray"
+"ui.virtual.trailing-whitespace" = "red"
+"ui.virtual.indent-guide" = { fg = "gray", modifiers = ["dim"] }
+"ui.virtual.inlay-hint" = "gray"
+"ui.virtual.code-lens" = "gray"
+"ui.virtual.inline-blame" = "gray"
+"ui.virtual.ruler" = { bg = "black" }
+"ui.virtual.jump-label" = { fg = "light-red", modifiers = ["bold"] }
+
+"ui.notebook.output.background" = { bg = "black" }
+
+# ── bars ─────────────────────────────────────────────────────────────────────
+
+"ui.statusline" = { fg = "light-gray", bg = "black" }
+"ui.statusline.normal" = { fg = "light-gray", bg = "black" }
+"ui.statusline.insert" = { fg = "black", bg = "blue" }
+"ui.statusline.select" = { fg = "black", bg = "yellow" }
+"ui.statusline.inactive" = { fg = "gray" }
+
+"ui.bufferline" = { fg = "gray", bg = "black" }
+"ui.bufferline.active" = { fg = "black", bg = "blue" }
+"ui.bufferline.background" = { bg = "black" }
+"ui.bufferline.separator" = "gray"
+
+"ui.breadcrumbs" = "gray"
+"ui.breadcrumbs.symbol" = "blue"
+"ui.breadcrumbs.separator" = "gray"
+
+"ui.scrollbar" = "gray"
+
+# ── cards: popups, menus, pickers ────────────────────────────────────────────
+
+"ui.popup" = { bg = "black" }
+"ui.popup.card" = { bg = "black" }
+"ui.popup.rule" = "gray"
+"ui.window" = "gray"
+"ui.help" = { bg = "black" }
+"ui.keycap" = { fg = "black", bg = "light-gray" }
+
+"ui.menu" = { bg = "black" }
+"ui.menu.selected" = { fg = "black", bg = "blue" }
+"ui.menu.selected.accent" = "light-blue"
+"ui.menu.match" = { fg = "light-blue", modifiers = ["bold"] }
+"ui.menu.scroll" = { fg = "gray", bg = "black" }
+
+"ui.picker.header.column" = "gray"
+"ui.picker.header.column.active" = "light-blue"
+
+"ui.text.focus" = { fg = "black", bg = "blue" }
+"ui.text.inactive" = "gray"
+"ui.text.directory" = "light-blue"
+
+# ── diagnostics ──────────────────────────────────────────────────────────────
+
 "hint" = "gray"
-"debug" = "gray"
+"info" = "blue"
 "warning" = "yellow"
-"error" = "light-red"
+"error" = "red"
+"debug" = "gray"
+
+"diagnostic.hint" = { underline = { color = "gray", style = "curl" } }
+"diagnostic.info" = { underline = { color = "blue", style = "curl" } }
+"diagnostic.warning" = { underline = { color = "yellow", style = "curl" } }
+"diagnostic.error" = { underline = { color = "red", style = "curl" } }
+"diagnostic.unnecessary" = { modifiers = ["dim"] }
+"diagnostic.deprecated" = { modifiers = ["crossed_out"] }
+
+rainbow-brackets = ["blue", "yellow", "magenta", "green", "red", "cyan"]

@@ -1,0 +1,238 @@
+# The starting config of this fork: what a new user gets before writing any of
+# their own. ~/.config/helix/config.toml (and a workspace's .helix/config.toml)
+# go on top of it: a value set there replaces the one here, a table is merged
+# key by key, and a key binding replaces the binding (or menu) here.
+
+theme = "blackCurrent"
+
+[editor]
+fancy = true                 # cards for popups, menus and pickers; the palette at the top
+scrolloff = 0
+mouse = true
+middle-click-paste = false
+scroll-lines = 1
+line-number = "relative"
+cursorline = true
+shade-comment-rows = false
+continue-comments = true
+fold-marker = "⌄"
+ghost-linenr-marker = "#"    # rows without a line number: wraps, notebook outputs, the last empty line
+bufferline = "multiple"
+bufferline-tabs = true
+bufferline-tab-numbers = true
+fold-line-count = true
+auto-completion = true
+path-completion = true
+auto-format = true
+idle-timeout = 250
+preview-completion-insert = true
+completion-replace = true
+auto-info = true
+completion-trigger-len = 2
+completion-timeout = 5
+insert-final-newline = true
+atomic-save = true
+trim-final-newlines = false
+trim-trailing-whitespace = true
+color-modes = true
+enable-diagnostics = true
+enable-diagnostics-messages = false # -d shows the messages
+end-of-line-diagnostics = "disable"
+breadcrumbs = false
+rainbow-brackets = true
+scrollbar = true
+
+[editor.gutters]
+layout = ["diff", "line-numbers", "spacer", "gutter-line", "fold"]
+
+[editor.gutters.line-numbers]
+current = "plain"
+mode-tint = true
+
+[editor.smooth-scroll]
+enable = true
+
+[editor.soft-wrap]
+enable = false
+
+[editor.whitespace.render]
+nbsp = "all"
+nnbsp = "all"
+space = "none"
+trailing = "all"
+
+[editor.indent-guides]
+render = true
+character = "▏"
+skip-levels = 1
+rainbow = false
+
+[editor.search]
+highlight-all = true
+
+[editor.popup]
+shadow = true
+selection-accent = true
+
+[editor.separators]
+bufferline = false
+
+[editor.sticky-scroll]
+enable = true
+max-lines = 3
+
+[editor.code-lens]
+enable = true
+lsp = true
+
+[editor.inline-blame]
+show = "never"
+auto-fetch = false
+format = "{author}, {time-ago} • {title} • {commit}"
+
+[editor.lsp]
+enable = true
+snippets = true
+display-inlay-hints = true
+auto-signature-help = true
+display-progress-messages = true
+
+[editor.statusline]
+left = ["mode", "spinner", "version-control"]
+center = ["file-base-name"]
+right = ["diagnostics", "spacer", "position-percentage", "spacer", "selections"]
+merge-with-commandline = true
+
+[editor.statusline.mode]
+insert = "Insert"
+normal = "Normal"
+select = "Select"
+
+[editor.completion-menu]
+keys = "helix"
+icons = "none"
+
+[editor.cursor-shape]
+insert = "bar"
+normal = "block"
+select = "underline"
+
+[editor.file-picker]
+hidden = false
+
+[editor.auto-reload]
+reload-unsaved = true # a file changed on disk replaces unsaved edits
+focus-gained = true
+interval = 1000
+
+[editor.auto-save]
+focus-lost = true
+
+[editor.auto-save.after-delay]
+enable = true
+timeout = 1000
+
+[editor.notebook]
+latex-scale = 0.6
+
+[keys.normal]
+";" = ["repeat_last_motion"]
+"{" = ["goto_prev_paragraph", "extend_to_line_bounds"]
+"}" = ["goto_next_paragraph"]
+x = ["select_mode", "extend_to_line_bounds"]
+esc = ["collapse_selection", "keep_primary_selection"]
+"C-k" = "move_lines_up"
+"C-j" = "move_lines_down"
+
+[keys.normal."]"]
+"]" = ":buffer-next"
+
+[keys.normal."["]
+"[" = ":buffer-previous"
+
+# the - menu
+[keys.normal."-"]
+s = ["select_all", "select_regex"]
+f = "file_picker_in_current_buffer_directory"
+t = { l = ":theme everforest_light", c = ":theme chocolate", b = ":theme blackCurrent", j = ":theme jetbrains_dark", w = ":theme whiteCurrent" }
+F = ":format"
+# -- picks a file with yazi (when it is installed)
+"-" = [
+  ':sh rm -f /tmp/unique-file',
+  ':insert-output yazi %{buffer_name} --chooser-file=/tmp/unique-file',
+  ':insert-output echo "\x1b[?1049h\x1b[?2004h" > /dev/tty',
+  ':open %sh{cat /tmp/unique-file}',
+  ':redraw',
+]
+x = ":buffer-close"
+1 = ":buffer-goto 1"
+2 = ":buffer-goto 2"
+3 = ":buffer-goto 3"
+4 = ":buffer-goto 4"
+5 = ":buffer-goto 5"
+6 = ":buffer-goto 6"
+7 = ":buffer-goto 7"
+8 = ":buffer-goto 8"
+9 = ":buffer-goto 9"
+0 = ":buffer-goto 0"
+w = ":w"
+q = { b = ":buffer-close!", q = ":qa!", w = ":wq" }
+v = ":vsplit"
+h = ":hsplit"
+c = { o = ":config-open", r = ":config-reload" }
+# -g opens lazygit (when it is installed)
+g = [":vsplit-new", ":insert-output lazygit", ":buffer-close!", ":redraw"]
+d = [":toggle-option enable-diagnostics-messages"]
+e = { n = "goto_next_problem", p = "goto_prev_problem" }
+p = "peek_definition"
+
+[keys.normal."-".n]
+r = "notebook_run_cell"
+n = "notebook_run_cell_and_next"
+a = "notebook_run_all"
+u = "notebook_run_above"
+i = "notebook_interrupt"
+R = "notebook_restart"
+c = "notebook_clear_outputs"
+q = ":kernel-shutdown"
+j = "goto_next_cell"
+k = "goto_prev_cell"
+
+[keys.normal.z]
+a = "toggle_fold"
+f = "fold"
+o = "unfold"
+M = "fold_all"
+R = "unfold_all"
+O = "toggle_cell_outputs"
+
+[keys.normal."C-w".r]
+h = "shrink_view_width"
+l = "grow_view_width"
+j = "shrink_view_height"
+k = "grow_view_height"
+
+[keys.normal.space]
+x = "global_replace"
+l = "code_lens"
+B = "blame_line"
+
+[keys.normal.space.v]
+p = "preview_hunk"
+H = "preview_hunk"
+s = "stage_hunk"
+u = "unstage_hunk"
+r = "revert_hunk"
+b = "blame_line"
+d = "toggle_inline_diff"
+
+[keys.insert]
+"C-tab" = ["completion"]
+"A-space" = ["completion"]
+
+[keys.select]
+q = [":reflow", "collapse_selection", "goto_first_nonwhitespace"]
+"{" = ["goto_prev_paragraph", "extend_to_line_bounds"]
+"}" = ["extend_to_line_bounds", "goto_next_paragraph"]
+k = ["extend_line_up", "extend_to_line_bounds"]
+j = ["extend_line_down", "extend_to_line_bounds"]
