@@ -18,13 +18,28 @@ fn setup_logging(verbosity: u64) -> Result<()> {
 }
 
 fn main() -> Result<()> {
+    // A server's client shows how it ended, whichever way that is.
+    #[cfg(not(windows))]
+    if std::env::args().nth(1).as_deref() == Some("--serve") {
+        let exit_code = match std::panic::catch_unwind(main_impl) {
+            Ok(Ok(exit_code)) => exit_code,
+            Ok(Err(err)) => {
+                eprintln!("Error: {err:?}");
+                1
+            }
+            Err(_) => 101,
+        };
+        helix_term::server::finish(exit_code);
+        std::process::exit(exit_code);
+    }
     let exit_code = main_impl()?;
     std::process::exit(exit_code);
 }
 
 #[tokio::main]
 async fn main_impl() -> Result<i32> {
-    let args = Args::parse_args().context("could not parse arguments")?;
+    #[cfg_attr(windows, allow(unused_mut))]
+    let mut args = Args::parse_args().context("could not parse arguments")?;
 
     helix_loader::initialize_config_file(args.config_file.clone());
     helix_loader::initialize_log_file(args.log_file.clone());
@@ -61,6 +76,7 @@ FLAGS:
     --vsplit                       Split all given files vertically into different windows
     --hsplit                       Split all given files horizontally into different windows
     -w, --working-dir <path>       Specify an initial working directory
+    --standalone                   Be a helix of its own, whatever editor.server says
     +[N]                           Open the first given file at line number N, or the last line, if
                                    N is not specified.
 ",
@@ -102,11 +118,24 @@ FLAGS:
 
     setup_logging(args.verbosity).context("failed to initialize logging")?;
 
+    #[cfg(not(windows))]
+    let serving = args.serve.take();
+    #[cfg(not(windows))]
+    if let Some(root) = &serving {
+        helix_term::server::start(root, &mut args).await?;
+    }
+    #[cfg(windows)]
+    let serving = args.serve.clone();
+
     // NOTE: Set the working directory early so the correct configuration is loaded. Be aware that
     // Application::new() depends on this logic so it must be updated if this changes.
     if let Some(path) = &args.working_directory {
         helix_stdx::env::set_current_working_dir(path)?;
-    } else if let Some((path, _)) = args.files.first().filter(|p| p.0.is_dir()) {
+    } else if let Some((path, _)) = args
+        .files
+        .first()
+        .filter(|p| serving.is_none() && p.0.is_dir())
+    {
         // If the first file is a directory, it will be the working directory unless -w was specified
         helix_stdx::env::set_current_working_dir(path)?;
     } else if let Err(err) = std::env::current_dir() {
@@ -129,6 +158,14 @@ FLAGS:
             Config::default()
         }
     };
+
+    // The project's helix, if it isn't this one.
+    #[cfg(not(windows))]
+    if serving.is_none() {
+        if let Some(exit_code) = helix_term::server::client(&args, &config)? {
+            return Ok(exit_code);
+        }
+    }
 
     let workspace_trust =
         helix_loader::workspace_trust::WorkspaceTrust::new((&config.editor.workspace_trust).into());

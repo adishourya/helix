@@ -148,6 +148,17 @@ rainbow-brackets = ["Rainbow Blue", "Rainbow Sand", "Rainbow Violet", "Rainbow S
 # rainbow indent guides (editor.indent-guides.rainbow) default to these hues faded into the
 # background; set rainbow-indents = [...] to pick them yourself.
 
+# The terminal's own colours (trex): its text, cursor, selection and sixteen colours. Without
+# this table they're worked out from the rest of the theme.
+[terminal]
+foreground = "#ffffff"
+cursor = "#cccccc"
+selection = "#363636"
+palette = [
+  "#000000", "#cc0403", "#19cb00", "#cecb00", "#0d73cc", "#cb1ed1", "#0dcdcd", "#dddddd",
+  "#767676", "#f2201f", "#23fd00", "#fffd00", "#1a8fff", "#fd28ff", "#14ffff", "#ffffff",
+]
+
 [palette]
 "Rainbow Blue" = "#8a9fb4"
 "Rainbow Sand" = "#ad9a80"

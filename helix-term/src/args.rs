@@ -20,6 +20,10 @@ pub struct Args {
     pub config_file: Option<PathBuf>,
     pub files: IndexMap<PathBuf, Vec<Position>>,
     pub working_directory: Option<PathBuf>,
+    /// A helix of its own, server or not.
+    pub standalone: bool,
+    /// Be the server of the project at this path (`hx` starts it so itself).
+    pub serve: Option<PathBuf>,
 }
 
 impl Args {
@@ -50,6 +54,8 @@ impl Args {
                 "--help" => args.display_help = true,
                 "--strict" => args.strict = true,
                 "--tutor" => args.load_tutor = true,
+                "--standalone" => args.standalone = true,
+                "--serve" => args.serve = argv.next().map(PathBuf::from),
                 "--vsplit" => match args.split {
                     Some(_) => anyhow::bail!("can only set a split once of a specific type"),
                     None => args.split = Some(Layout::Vertical),

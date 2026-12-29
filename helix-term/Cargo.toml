@@ -90,6 +90,9 @@ dashmap = "6.2"
 
 parking_lot.workspace = true
 
+# The shared theme's file
+notify = "8.2"
+
 [target.'cfg(windows)'.dependencies]
 crossterm = { version = "0.28", features = ["event-stream"] }
 

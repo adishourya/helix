@@ -1710,6 +1710,7 @@ dependencies = [
  "indoc",
  "libc",
  "log",
+ "notify",
  "nucleo",
  "open",
  "parking_lot",

@@ -155,6 +155,9 @@ pub struct ImageRegistry {
     ids: HashMap<(u64, u16, u16), u32>,
     /// Escape sequences for uploads that still have to be written to the terminal.
     pending: Vec<u8>,
+    /// Those written, for another terminal: with a server helix outlives the first.
+    sent: Vec<u8>,
+    keep: bool,
 }
 
 impl ImageRegistry {
@@ -207,7 +210,23 @@ impl ImageRegistry {
 
     /// Escape sequences to write to the terminal before drawing the next frame.
     pub fn take_pending(&mut self) -> Vec<u8> {
-        std::mem::take(&mut self.pending)
+        let pending = std::mem::take(&mut self.pending);
+        if self.keep {
+            self.sent.extend_from_slice(&pending);
+        }
+        pending
+    }
+
+    /// Keeps what is uploaded, for `send_again`.
+    pub fn keep(&mut self) {
+        self.keep = true;
+    }
+
+    /// Uploads every image once more: the terminal is another one.
+    pub fn send_again(&mut self) {
+        let mut all = std::mem::take(&mut self.sent);
+        all.append(&mut self.pending);
+        self.pending = all;
     }
 
     /// Escape sequence deleting all images from the terminal, e.g. when exiting.

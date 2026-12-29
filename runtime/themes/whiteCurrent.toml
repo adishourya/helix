@@ -127,6 +127,17 @@ rainbow-brackets = ["Rainbow Blue", "Rainbow Sand", "Rainbow Violet", "Rainbow S
 "diagnostic.unnecessary" = { modifiers = ["dim"] }
 "diagnostic.deprecated" = { modifiers = ["crossed_out"] }
 
+# The terminal's own colours (trex): its text, cursor, selection and sixteen colours. Without
+# this table they're worked out from the rest of the theme.
+[terminal]
+foreground = "#343632"
+cursor = "#477b9b"
+selection = "#d5dfe4"
+palette = [
+  "#343632", "#b45e5c", "#56816c", "#a17a39", "#477b9b", "#806a9d", "#438d87", "#e1ddd2",
+  "#77776d", "#c87976", "#718b4d", "#b58d4d", "#5d8aa2", "#907baa", "#648d88", "#ffffff",
+]
+
 [palette]
 
 # Warm neutral foundation

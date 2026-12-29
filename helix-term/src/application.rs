@@ -27,9 +27,12 @@ use crate::{
     handlers,
     job::Jobs,
     keymap::Keymaps,
+    theme_sync,
     ui::{self, overlay::overlaid},
 };
 
+#[cfg(not(windows))]
+use crate::{file_manager, server};
 use log::{debug, error, info, warn};
 use std::{
     io::{stdin, IsTerminal},
@@ -80,6 +83,26 @@ pub struct Application {
     lsp_progress: LspProgressMap,
 
     theme_mode: Option<theme::Mode>,
+    /// The theme other helixes and trex have, for a config that names no theme of the
+    /// project's own.
+    shared_theme: Option<theme_sync::Watch>,
+    /// The clients' news, when this helix is a project's server.
+    clients: Option<tokio::sync::mpsc::UnboundedReceiver<ClientEvent>>,
+    /// There is a terminal to draw on.
+    shown: bool,
+}
+
+#[cfg(not(windows))]
+type ClientEvent = server::Event;
+#[cfg(windows)]
+type ClientEvent = std::convert::Infallible;
+
+/// The next message, of a channel there may not be.
+async fn next<T>(from: Option<&mut tokio::sync::mpsc::UnboundedReceiver<T>>) -> Option<T> {
+    match from {
+        Some(from) => from.recv().await,
+        None => None,
+    }
 }
 
 #[cfg(feature = "integration")]
@@ -133,7 +156,17 @@ impl Application {
             handlers,
             workspace_trust,
         );
-        Self::load_configured_theme(&mut editor, &config.load(), &mut terminal, theme_mode);
+        // Tests have a theme to themselves.
+        let shared_theme = Self::shares_theme(&config.load())
+            .then(theme_sync::watch)
+            .flatten();
+        Self::load_configured_theme(
+            &mut editor,
+            &config.load(),
+            &mut terminal,
+            theme_mode,
+            shared_theme.is_some(),
+        );
         editor.terminal_scroll_hints = scroll_hints;
 
         let keys = Box::new(Map::new(Arc::clone(&config), |config: &Config| {
@@ -256,7 +289,17 @@ impl Application {
             jobs,
             lsp_progress: LspProgressMap::new(),
             theme_mode,
+            shared_theme,
+            #[cfg(not(windows))]
+            clients: server::events(),
+            #[cfg(windows)]
+            clients: None,
+            shown: true,
         };
+        #[cfg(not(windows))]
+        if app.clients.is_some() {
+            app.editor.images.lock().keep();
+        }
 
         Ok(app)
     }
@@ -281,6 +324,11 @@ impl Application {
     }
 
     async fn render(&mut self) {
+        // The next client gets it all.
+        if !self.shown {
+            self.editor.needs_redraw = false;
+            return;
+        }
         if self.compositor.full_redraw {
             self.terminal.clear().expect("Cannot clear the terminal");
             self.compositor.full_redraw = false;
@@ -362,6 +410,13 @@ impl Application {
                 }
                 Some(event) = input_stream.next() => {
                     self.handle_terminal_events(event).await;
+                }
+                Some(event) = next(self.clients.as_mut()) => {
+                    self.handle_client(event).await;
+                }
+                Some(()) = next(self.shared_theme.as_mut().map(|watch| &mut watch.changed)) => {
+                    self.follow_theme();
+                    self.render().await;
                 }
                 Some(callback) = self.jobs.callbacks.recv() => {
                     if let Some(job) = self.jobs.handle_callback(&mut self.editor, &mut self.compositor, Ok(Some(callback))) {
@@ -445,6 +500,16 @@ impl Application {
                         .try_get_exact("ui.background")
                         .and_then(|style| style.bg),
                 );
+                // A theme being looked at isn't chosen yet.
+                if self.editor.last_theme.is_none() {
+                    let name = self.editor.theme.name();
+                    if self.shared_theme.is_some() && theme_sync::current().as_deref() != Some(name)
+                    {
+                        theme_sync::share(name);
+                    }
+                    #[cfg(not(windows))]
+                    file_manager::repaint(&self.editor.theme);
+                }
                 return;
             }
         }
@@ -476,11 +541,17 @@ impl Application {
             // the sake of locals highlighting.
             let lang_loader = helix_core::config::user_lang_loader(&self.editor.workspace_trust)?;
             self.editor.syn_loader.store(Arc::new(lang_loader));
+            self.shared_theme = match self.shared_theme.take() {
+                watch if !Self::shares_theme(&default_config) => watch.filter(|_| false),
+                Some(watch) => Some(watch),
+                None => theme_sync::watch(),
+            };
             Self::load_configured_theme(
                 &mut self.editor,
                 &default_config,
                 &mut self.terminal,
                 self.theme_mode,
+                self.shared_theme.is_some(),
             );
 
             // Re-parse any open documents with the new language config.
@@ -513,19 +584,173 @@ impl Application {
         }
     }
 
-    /// Load the theme set in configuration
+    /// Whether this helix has the theme others have: not if the project has its own.
+    fn shares_theme(config: &Config) -> bool {
+        !cfg!(feature = "integration") && config.theme == theme_sync::configured()
+    }
+
+    /// Takes the theme another helix, or trex, was given.
+    fn follow_theme(&mut self) {
+        let Some(name) = theme_sync::current().filter(|name| name != self.editor.theme.name())
+        else {
+            return;
+        };
+        let true_color = self.editor.terminal_true_color
+            || self.config.load().editor.true_color
+            || crate::true_color();
+        match self.editor.theme_loader.load(&name) {
+            Ok(theme) if true_color || theme.is_16_color() => {
+                let _ = self.editor.set_theme(theme);
+            }
+            Ok(_) => log::warn!("the shared theme `{name}` needs true color"),
+            Err(err) => log::warn!("can't load the shared theme `{name}`: {err}"),
+        }
+    }
+
+    /// Opens files another `hx` was given.
+    #[cfg(not(windows))]
+    fn open_files(&mut self, open: &server::Open) {
+        use helix_view::editor::Action;
+        let split = open.split();
+        for (nth, (path, at)) in open.paths().enumerate() {
+            if path.is_dir() {
+                let picker = ui::file_picker(&self.editor, path);
+                self.compositor.push(Box::new(overlaid(picker)));
+                continue;
+            }
+            let action = match split {
+                Some(Layout::Vertical) => Action::VerticalSplit,
+                Some(Layout::Horizontal) => Action::HorizontalSplit,
+                None if nth == 0 => Action::Replace,
+                None => Action::Load,
+            };
+            let doc_id = match self.editor.open(&path, action) {
+                Ok(doc_id) => doc_id,
+                Err(err) => {
+                    let name = get_relative_path(&path);
+                    let error = format!("Can't open {}: {err}", name.display());
+                    self.editor.set_error(error);
+                    continue;
+                }
+            };
+            // Where it's looked at stays, unless a place was asked for.
+            if matches!(action, Action::Load) || at.iter().all(|at| *at == Default::default()) {
+                continue;
+            }
+            let (view, doc) = current!(self.editor);
+            if doc.id() == doc_id {
+                let text = doc.text().slice(..);
+                let points = at
+                    .into_iter()
+                    .map(|at| Range::point(pos_at_coords(text, at, true)));
+                let selection: Selection = points.collect();
+                doc.set_selection(view.id, selection);
+                align_view(doc, view, Align::Center);
+            }
+        }
+    }
+
+    #[cfg(not(windows))]
+    async fn handle_client(&mut self, event: server::Event) {
+        match event {
+            server::Event::Attached(open, env) => {
+                server::take_env(&env);
+                self.editor.images.get_mut().send_again();
+                self.reclaim();
+                self.open_files(&open);
+                self.focus_event(Event::FocusGained);
+                self.open_file_manager();
+                self.render().await;
+            }
+            server::Event::Resumed => {
+                self.reclaim();
+                self.render().await;
+            }
+            server::Event::Open(open) => {
+                self.open_files(&open);
+                self.render().await;
+            }
+            server::Event::Lost => {
+                self.shown = false;
+                self.focus_event(Event::FocusLost);
+                file_manager::close(&server::own_env());
+            }
+            server::Event::Detach => {
+                let _ = self.restore_term();
+                server::detach();
+                self.shown = false;
+                self.focus_event(Event::FocusLost);
+                file_manager::close(&server::own_env());
+            }
+            server::Event::Suspend => {
+                let _ = self.restore_term();
+                self.shown = false;
+                server::suspend();
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    async fn handle_client(&mut self, event: ClientEvent) {
+        match event {}
+    }
+
+    /// Sets the terminal up for helix (again), to be drawn from nothing.
+    #[cfg(not(windows))]
+    fn reclaim(&mut self) {
+        self.shown = true;
+        if let Err(err) = self.terminal.claim() {
+            log::error!("can't claim the terminal: {err}");
+        }
+        let _ = self.terminal.autoresize();
+        self.compositor.resize(self.terminal.size());
+        let _ = self.terminal.clear();
+    }
+
+    #[cfg(not(windows))]
+    fn focus_event(&mut self, event: Event) {
+        let mut cx = crate::compositor::Context {
+            editor: &mut self.editor,
+            jobs: &mut self.jobs,
+            scroll: None,
+        };
+        self.compositor.handle_event(&event, &mut cx);
+    }
+
+    /// yazi beside this client, if it's to be there.
+    #[cfg(not(windows))]
+    fn open_file_manager(&self) {
+        let config = self.editor.config();
+        if self.clients.is_some() && config.server.yazi.enable {
+            file_manager::open(
+                &config.server.yazi,
+                &self.editor.theme,
+                &helix_loader::find_workspace().0,
+                server::own_env(),
+            );
+        }
+    }
+
+    /// Load the theme set in configuration, or the one chosen since if it's `shared`
     fn load_configured_theme(
         editor: &mut Editor,
         config: &Config,
         terminal: &mut Terminal,
         mode: Option<theme::Mode>,
+        shared: bool,
     ) {
         editor.terminal_true_color = terminal.backend().supports_true_color();
         let true_color =
             editor.terminal_true_color || config.editor.true_color || crate::true_color();
-        let theme = config
-            .theme
+        let chosen = shared
+            .then(theme_sync::chosen)
+            .flatten()
+            .map(theme::Config::Constant)
+            .filter(|theme| editor.theme_loader.load(theme.choose(mode)).is_ok());
+        let news = shared && chosen.is_none();
+        let theme = chosen
             .as_ref()
+            .or(config.theme.as_ref())
             .and_then(|theme_config| {
                 let theme = theme_config.choose(mode);
                 editor
@@ -549,6 +774,9 @@ impl Application {
                     })
             })
             .unwrap_or_else(|| editor.theme_loader.default_theme(true_color));
+        if news {
+            theme_sync::share(theme.name());
+        }
         let _ = editor.set_theme(theme);
     }
 
@@ -819,6 +1047,7 @@ impl Application {
                         &config,
                         &mut self.terminal,
                         self.theme_mode,
+                        false,
                     );
                     true
                 } else {
@@ -1422,8 +1651,16 @@ impl Application {
         S: Stream<Item = std::io::Result<TerminalEvent>> + Unpin,
     {
         self.terminal.claim()?;
+        #[cfg(not(windows))]
+        self.open_file_manager();
 
         self.event_loop(input_stream).await;
+
+        #[cfg(not(windows))]
+        if self.clients.is_some() {
+            file_manager::close(&server::own_env());
+            file_manager::clean();
+        }
 
         let close_errs = self.close().await;
 
@@ -1435,7 +1672,9 @@ impl Application {
                 .write_graphics(helix_view::images::ImageRegistry::delete_all());
         }
 
-        self.restore_term()?;
+        if self.shown {
+            self.restore_term()?;
+        }
 
         for err in close_errs {
             self.editor.exit_code = 1;

@@ -525,6 +525,43 @@ need a terminal: set `terminal`.
 Lenses are asked for when a file opens, when a language server asks for it, and once typing
 pauses after an edit. Their style is `ui.virtual.code-lens`.
 
+### `[editor.server]` Section
+
+One helix per project (Linux and macOS). The first `hx` in a project starts a server for it and
+shows it; the project is the nearest folder with `.git`, `.jj`, `.svn` or `.helix`. After that,
+`hx file` in any terminal, or from a file manager, opens the file in that helix, goes to it
+where the terminal can ([Rex](https://www.superlogical.com/rex)), and returns at once.
+
+Closing the terminal leaves the server, with the files as they were, unsaved changes too: `hx`
+in the project shows it again. So does `:detach`, on purpose. `:quit` on the last split ends it.
+
+A commit message or other file under `.git`, a file outside of a project, text piped in, and
+`hx --standalone` get a helix of their own. The server keeps the environment it was started with
+and, after an update, the old version: quit it and start it again for the new.
+
+| Key | Description | Default |
+| --- | --- | --- |
+| `enable` | Use a server. Read when `hx` starts | `false` |
+
+### `[editor.server.yazi]` Section
+
+[yazi](https://yazi-rs.github.io) in a block of its own beside a client, in a Rex terminal. It
+opens with the client, in the project's folder, and closes with it; files opened in it open in
+that client. It has your yazi settings, with the colors of helix's theme. Closed by hand, it
+stays closed until the next client.
+
+An `init.lua` that draws in colors of its own finds the theme's in the environment, as
+`YAZI_COLORS`: `text=#d1d1d1 muted=#898989 … palette=#87c3ff,#a8cc7c`. `YAZI_SOLO=1` is set too,
+to show only the current folder there.
+
+| Key | Description | Default |
+| --- | --- | --- |
+| `enable` | Open it | `false` |
+| `side` | `left` or `right` of helix | `"left"` |
+| `width` | Its share of the width, in percent | `20` |
+| `font-size` | Its font size in points, in trex. Unset, the terminal's | |
+| `command` | The program and its arguments | `["yazi"]` |
+
 ### `[editor.separators]` Section
 
 | Key | Description | Default |

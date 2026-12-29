@@ -1276,6 +1276,17 @@ fn theme(cx: &mut compositor::Context, args: Args, event: PromptEvent) -> anyhow
     Ok(())
 }
 
+fn detach(_cx: &mut compositor::Context, _args: Args, event: PromptEvent) -> anyhow::Result<()> {
+    if event != PromptEvent::Validate {
+        return Ok(());
+    }
+    #[cfg(not(windows))]
+    if crate::server::tell(crate::server::Event::Detach) {
+        return Ok(());
+    }
+    bail!("This helix has no server to leave it to: see editor.server")
+}
+
 fn yank_main_selection_to_clipboard(
     cx: &mut compositor::Context,
     _args: Args,
@@ -3656,6 +3667,17 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         completer: CommandCompleter::none(),
         signature: Signature {
             positionals: (0, Some(1)),
+            ..Signature::DEFAULT
+        },
+    },
+    TypableCommand {
+        name: "detach",
+        aliases: &[],
+        doc: "Leave the project's helix running and give its terminal back (with editor.server). `hx` in the project shows it again.",
+        fun: detach,
+        completer: CommandCompleter::none(),
+        signature: Signature {
+            positionals: (0, Some(0)),
             ..Signature::DEFAULT
         },
     },

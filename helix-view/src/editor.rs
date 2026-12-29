@@ -111,6 +111,53 @@ impl Default for CodeLensConfig {
     }
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
+pub struct ServerConfig {
+    /// The first `hx` in a project starts a server and shows it; any other opens its files
+    /// there. Read when `hx` starts. Defaults to false.
+    pub enable: bool,
+    pub yazi: YaziConfig,
+}
+
+/// yazi in a block of its own beside a client, in a Rex terminal.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
+pub struct YaziConfig {
+    pub enable: bool,
+    /// Which side of helix it opens on. Defaults to `left`.
+    pub side: Side,
+    /// Its share of the two's width, in percent. Defaults to 20.
+    pub width: u16,
+    /// Its font size, in points, where the terminal can do that (trex). Unset, the terminal's.
+    pub font_size: Option<f32>,
+    /// The program and its arguments. Defaults to `["yazi"]`.
+    pub command: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Side {
+    #[default]
+    Left,
+    Right,
+}
+
+// Its font size is a number someone typed.
+impl Eq for YaziConfig {}
+
+impl Default for YaziConfig {
+    fn default() -> Self {
+        Self {
+            enable: false,
+            side: Side::default(),
+            width: 20,
+            font_size: None,
+            command: vec!["yazi".into()],
+        }
+    }
+}
+
 /// A single character, one column wide, drawn as a marker (`fold-marker`,
 /// `ghost-linenr-marker`). A space hides the mark.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -523,6 +570,8 @@ pub struct Config {
     pub separators: SeparatorsConfig,
     /// Actions shown above lines: language servers' code lenses and runnables.
     pub code_lens: CodeLensConfig,
+    /// One helix per project, which stays when its terminal closes.
+    pub server: ServerConfig,
     /// Show a scrollbar on the right of each view. Defaults to false.
     pub scrollbar: bool,
     /// Jupyter notebooks and `# %%` cells.
@@ -1633,6 +1682,7 @@ impl Default for Config {
             fold_marker: None,
             ghost_linenr_marker: None,
             code_lens: CodeLensConfig::default(),
+            server: ServerConfig::default(),
             scrollbar: false,
             notebook: NotebookConfig::default(),
             completion_menu: CompletionMenuConfig::default(),

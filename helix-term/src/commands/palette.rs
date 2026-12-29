@@ -234,7 +234,7 @@ pub fn group(name: &str) -> &'static str {
         "language",
     ]) {
         "Code"
-    } else if has(&["shell", "run_shell", "suspend"]) {
+    } else if has(&["shell", "run_shell", "suspend", "detach"]) {
         "Shell"
     } else if has(&["yank", "paste", "clipboard", "register"]) {
         "Clipboard"

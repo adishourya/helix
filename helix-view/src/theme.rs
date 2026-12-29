@@ -327,6 +327,9 @@ fn build_theme_values(
 
     let mut warnings = Vec::new();
 
+    // A terminal's sixteen colors, for trex, which has the same themes.
+    values.remove("terminal");
+
     // TODO: alert user of parsing failures in editor
     let palette = values
         .remove("palette")

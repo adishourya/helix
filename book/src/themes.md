@@ -13,6 +13,11 @@ light = "catppuccin_latte"
 # fallback = "catppuccin_frappe"
 ```
 
+A theme chosen with `:theme` is every helix's, those open now and those opened later, and
+trex's, the terminal: the last choice is kept in `~/.local/state/helix/theme.toml`, and helix
+and trex both follow it. Changing `theme` in `config.toml` counts as a choice too. A project with
+a theme in its own `.helix/config.toml` keeps to that one.
+
 ## Creating a theme
 
 Create a file with the name of your theme as the file name (i.e `mytheme.toml`) and place it in your `themes` directory (i.e `~/.config/helix/themes` or `%AppData%\helix\themes` on Windows). The directory might have to be created beforehand.
