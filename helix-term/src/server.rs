@@ -139,6 +139,8 @@ pub enum Event {
     Detach,
     /// `suspend` (C-z)
     Suspend,
+    /// `:yazi`
+    Yazi,
 }
 
 enum Command {

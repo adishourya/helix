@@ -35,6 +35,7 @@
 | `:cquit`, `:cq` | Quit with exit code (default 1). Accepts an optional integer exit code (:cq 2). |
 | `:cquit!`, `:cq!` | Force quit with exit code (default 1) ignoring unsaved changes. Accepts an optional integer exit code (:cq! 2). |
 | `:detach` | Leave the project's helix running and give its terminal back (with editor.server). `hx` in the project shows it again. |
+| `:yazi` | Show or hide yazi beside the project's helix (editor.server, in Rex). Elsewhere, open the file explorer. |
 | `:theme` | Change the editor theme (show current theme if no name specified). |
 | `:yank-join` | Yank joined selections. A separator can be provided as first argument. Default value is newline. |
 | `:clipboard-yank` | Yank main selection into system clipboard. |

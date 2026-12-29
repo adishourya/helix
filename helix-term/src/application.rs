@@ -659,7 +659,9 @@ impl Application {
                 self.reclaim();
                 self.open_files(&open);
                 self.focus_event(Event::FocusGained);
-                self.open_file_manager();
+                if self.editor.config().server.yazi.enable {
+                    self.open_file_manager();
+                }
                 self.render().await;
             }
             server::Event::Resumed => {
@@ -681,6 +683,11 @@ impl Application {
                 self.shown = false;
                 self.focus_event(Event::FocusLost);
                 file_manager::close(&server::own_env());
+            }
+            server::Event::Yazi => {
+                if self.shown && file_manager::toggle(server::own_env()) {
+                    self.open_file_manager();
+                }
             }
             server::Event::Suspend => {
                 let _ = self.restore_term();
@@ -717,11 +724,11 @@ impl Application {
         self.compositor.handle_event(&event, &mut cx);
     }
 
-    /// yazi beside this client, if it's to be there.
+    /// yazi beside this client.
     #[cfg(not(windows))]
     fn open_file_manager(&self) {
         let config = self.editor.config();
-        if self.clients.is_some() && config.server.yazi.enable {
+        if self.clients.is_some() {
             file_manager::open(
                 &config.server.yazi,
                 &self.editor.theme,
@@ -1652,7 +1659,9 @@ impl Application {
     {
         self.terminal.claim()?;
         #[cfg(not(windows))]
-        self.open_file_manager();
+        if self.editor.config().server.yazi.enable {
+            self.open_file_manager();
+        }
 
         self.event_loop(input_stream).await;
 

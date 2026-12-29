@@ -548,7 +548,13 @@ and, after an update, the old version: quit it and start it again for the new.
 [yazi](https://yazi-rs.github.io) in a block of its own beside a client, in a Rex terminal. It
 opens with the client, in the project's folder, and closes with it; files opened in it open in
 that client. It has your yazi settings, with the colors of helix's theme. Closed by hand, it
-stays closed until the next client.
+stays closed until the next client, or `:yazi`, which shows it and hides it. Where there can't be
+one, `:yazi` opens the file explorer, so one key does for both:
+
+```toml
+[keys.normal.space]
+e = ":yazi"
+```
 
 An `init.lua` that draws in colors of its own finds the theme's in the environment, as
 `YAZI_COLORS`: `text=#d1d1d1 muted=#898989 … palette=#87c3ff,#a8cc7c`. `YAZI_SOLO=1` is set too,

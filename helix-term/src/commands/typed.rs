@@ -1287,6 +1287,31 @@ fn detach(_cx: &mut compositor::Context, _args: Args, event: PromptEvent) -> any
     bail!("This helix has no server to leave it to: see editor.server")
 }
 
+fn yazi(cx: &mut compositor::Context, _args: Args, event: PromptEvent) -> anyhow::Result<()> {
+    if event != PromptEvent::Validate {
+        return Ok(());
+    }
+    #[cfg(not(windows))]
+    if crate::file_manager::possible() && crate::server::tell(crate::server::Event::Yazi) {
+        return Ok(());
+    }
+    // Here there's helix's own.
+    let root = find_workspace().0;
+    let callback = async move {
+        let call: job::Callback = job::Callback::EditorCompositor(Box::new(
+            move |editor: &mut Editor, compositor: &mut Compositor| match ui::file_explorer(
+                root, editor,
+            ) {
+                Ok(picker) => compositor.push(Box::new(overlaid(picker))),
+                Err(err) => editor.set_error(err.to_string()),
+            },
+        ));
+        Ok(call)
+    };
+    cx.jobs.callback(callback);
+    Ok(())
+}
+
 fn yank_main_selection_to_clipboard(
     cx: &mut compositor::Context,
     _args: Args,
@@ -3675,6 +3700,17 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         aliases: &[],
         doc: "Leave the project's helix running and give its terminal back (with editor.server). `hx` in the project shows it again.",
         fun: detach,
+        completer: CommandCompleter::none(),
+        signature: Signature {
+            positionals: (0, Some(0)),
+            ..Signature::DEFAULT
+        },
+    },
+    TypableCommand {
+        name: "yazi",
+        aliases: &[],
+        doc: "Show or hide yazi beside the project's helix (editor.server, in Rex). Elsewhere, open the file explorer.",
+        fun: yazi,
         completer: CommandCompleter::none(),
         signature: Signature {
             positionals: (0, Some(0)),

@@ -148,6 +148,14 @@ pub fn open(config: &YaziConfig, theme: &Theme, root: &Path, env: BTreeMap<Strin
     });
 }
 
+/// Where this program is, or the newer one put in its place: Linux then says `hx (deleted)`.
+fn own_path(exe: PathBuf) -> PathBuf {
+    match exe.to_str().and_then(|exe| exe.strip_suffix(" (deleted)")) {
+        Some(path) => path.into(),
+        None => exe,
+    }
+}
+
 fn make(
     config: &YaziConfig,
     root: &Path,
@@ -164,7 +172,7 @@ fn make(
         BESIDE.lock().unwrap().0 % 10000
     );
     let folder = folder(socket);
-    let hx = std::env::current_exe()?;
+    let hx = own_path(std::env::current_exe()?);
 
     let mut split = rex(env);
     split.args(["split", "--json", "--focus=false", "--shell=none"]);
@@ -288,6 +296,29 @@ fn shut(env: &BTreeMap<String, String>, block: &Block) {
     let _ = call(env, "block.close", args).process_group(0).spawn();
 }
 
+/// Whether there can be one: with a server, in a Rex terminal.
+pub fn possible() -> bool {
+    crate::server::socket().is_some() && std::env::var_os("REX_BLOCK").is_some()
+}
+
+/// Closes the block if it's there. If not, true: it's to be opened.
+pub fn toggle(env: BTreeMap<String, String>) -> bool {
+    let (session, id) = match &BESIDE.lock().unwrap().1 {
+        Beside::Nothing => return true,
+        Beside::Coming(_) => return false,
+        Beside::Open(block) => (block.session.clone(), block.id.clone()),
+    };
+    std::thread::spawn(move || {
+        // Quit by hand (`q`), it's gone without a word.
+        let there = session_of(&env, &id).is_ok_and(|now| now == session);
+        close(&env);
+        if !there {
+            crate::server::tell(crate::server::Event::Yazi);
+        }
+    });
+    false
+}
+
 /// Closes the block, if it's there.
 pub fn close(env: &BTreeMap<String, String>) {
     let was = {
@@ -342,5 +373,20 @@ pub fn repaint(theme: &Theme) {
 pub fn clean() {
     if let Some(socket) = crate::server::socket() {
         let _ = std::fs::remove_dir_all(folder(socket));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_updated_hx_is_still_found() {
+        let at = |path: &str| own_path(path.into());
+        assert_eq!(
+            at("/home/ana/.local/bin/hx (deleted)"),
+            Path::new("/home/ana/.local/bin/hx")
+        );
+        assert_eq!(at("/usr/bin/hx"), Path::new("/usr/bin/hx"));
     }
 }

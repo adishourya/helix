@@ -197,7 +197,7 @@ pub fn group(name: &str) -> &'static str {
         ])
     {
         "Git"
-    } else if has(&["explorer", "file", "directory"])
+    } else if has(&["explorer", "file", "directory", "yazi"])
         || name.starts_with("write")
         || is(&[
             "open",
