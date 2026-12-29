@@ -331,10 +331,14 @@ pub fn close(env: &BTreeMap<String, String>) {
     }
 }
 
-fn dress(folder: &Path, theme: &Theme) -> Result<()> {
+/// Writes yazi's settings in the theme's colors. False if they were so already.
+fn dress(folder: &Path, theme: &Theme) -> Result<bool> {
+    let now = || ["env", "theme.toml"].map(|file| std::fs::read(folder.join(file)).ok());
+    let before = now();
     let colors = yazi_theme::Colors::new(theme);
     yazi_theme::write_config(folder, &colors)?;
-    Ok(std::fs::write(folder.join("env"), colors.env())?)
+    std::fs::write(folder.join("env"), colors.env())?;
+    Ok(now() != before)
 }
 
 /// Shows the yazi there is in another theme. It reads its colors once, so it's started again.
@@ -347,9 +351,14 @@ pub fn repaint(theme: &Theme) {
         return;
     }
     let folder = folder(socket);
-    if let Err(err) = dress(&folder, theme) {
-        log::error!("can't write yazi's settings: {err}");
-        return;
+    match dress(&folder, theme) {
+        Ok(true) => {}
+        // Back from a theme only looked at.
+        Ok(false) => return,
+        Err(err) => {
+            log::error!("can't write yazi's settings: {err}");
+            return;
+        }
     }
     if let Beside::Open(block) = &beside.1 {
         let _ = std::fs::write(folder.join("again"), "");

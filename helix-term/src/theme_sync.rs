@@ -6,6 +6,7 @@
 //! theme = "blackCurrent"
 //! configured = "blackCurrent"           # config.toml's then: changed since, it goes first
 //! runtime = ["/usr/lib/helix/runtime"]  # where helix's themes are, for trex
+//! preview = "nord"                      # looked at in trex's picker; not chosen yet
 //! ```
 
 use std::path::PathBuf;
@@ -74,6 +75,11 @@ pub fn current() -> Option<String> {
     Some(table().get("theme")?.as_str()?.to_string())
 }
 
+/// The theme trex shows for as long as it's looked at in its picker.
+pub fn preview() -> Option<String> {
+    Some(table().get("preview")?.as_str()?.to_string())
+}
+
 /// Says which theme is in use.
 pub fn share(theme: &str) {
     let mut shared = table();
@@ -82,7 +88,7 @@ pub fn share(theme: &str) {
         .filter(|dir| dir.join("themes").is_dir())
         .map(|dir| Value::String(dir.to_string_lossy().into_owned()))
         .collect();
-    let mut changed = false;
+    let mut changed = shared.remove("preview").is_some();
     for (key, value) in [
         ("theme", Value::String(theme.into())),
         ("configured", Value::String(spelled(configured().as_ref()))),

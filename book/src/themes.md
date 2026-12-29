@@ -15,7 +15,7 @@ light = "catppuccin_latte"
 
 A theme chosen with `:theme` is every helix's, those open now and those opened later, and
 trex's, the terminal: the last choice is kept in `~/.local/state/helix/theme.toml`, and helix
-and trex both follow it. Changing `theme` in `config.toml` counts as a choice too. A project with
+and trex both follow it. Themes looked at in trex's picker show in helix as well. Changing `theme` in `config.toml` counts as a choice too. A project with
 a theme in its own `.helix/config.toml` keeps to that one.
 
 ## Creating a theme

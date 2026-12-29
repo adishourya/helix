@@ -86,6 +86,8 @@ pub struct Application {
     /// The theme other helixes and trex have, for a config that names no theme of the
     /// project's own.
     shared_theme: Option<theme_sync::Watch>,
+    /// The theme on screen is one looked at in trex.
+    trexs_preview: bool,
     /// The clients' news, when this helix is a project's server.
     clients: Option<tokio::sync::mpsc::UnboundedReceiver<ClientEvent>>,
     /// There is a terminal to draw on.
@@ -290,6 +292,7 @@ impl Application {
             lsp_progress: LspProgressMap::new(),
             theme_mode,
             shared_theme,
+            trexs_preview: false,
             #[cfg(not(windows))]
             clients: server::events(),
             #[cfg(windows)]
@@ -589,18 +592,34 @@ impl Application {
         !cfg!(feature = "integration") && config.theme == theme_sync::configured()
     }
 
-    /// Takes the theme another helix, or trex, was given.
+    /// Takes the theme another helix, or trex, was given, or shows the one looked at in trex.
     fn follow_theme(&mut self) {
-        let Some(name) = theme_sync::current().filter(|name| name != self.editor.theme.name())
-        else {
+        let preview = theme_sync::preview();
+        let was_preview = std::mem::replace(&mut self.trexs_preview, preview.is_some());
+        let looking = preview.is_some();
+        let Some(name) = preview.or_else(theme_sync::current) else {
             return;
         };
+        if was_preview && !looking {
+            // Nothing was chosen: back to ours.
+            let own = self.editor.last_theme.as_ref().map(|theme| theme.name());
+            if own == Some(name.as_str()) {
+                let _ = self.editor.unset_theme_preview();
+                return;
+            }
+        } else if name == self.editor.theme.name() {
+            return;
+        }
         let true_color = self.editor.terminal_true_color
             || self.config.load().editor.true_color
             || crate::true_color();
         match self.editor.theme_loader.load(&name) {
             Ok(theme) if true_color || theme.is_16_color() => {
-                let _ = self.editor.set_theme(theme);
+                let _ = if looking {
+                    self.editor.set_theme_preview(theme)
+                } else {
+                    self.editor.set_theme(theme)
+                };
             }
             Ok(_) => log::warn!("the shared theme `{name}` needs true color"),
             Err(err) => log::warn!("can't load the shared theme `{name}`: {err}"),
