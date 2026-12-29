@@ -799,6 +799,22 @@ impl Completion {
 
 impl Component for Completion {
     fn handle_event(&mut self, event: &Event, cx: &mut Context) -> EventResult {
+        // Right accepts the highlighted item, or the best match (what the ghost text shows) when
+        // nothing is highlighted. After a fully typed word it moves the cursor, as usual.
+        if matches!(event, Event::Key(key) if *key == crate::key!(Right)) {
+            let menu = self.popup.contents_mut();
+            let inserted = !self.vscode_keys && menu.selection().is_some();
+            if !inserted {
+                match menu.selection().or_else(|| menu.first()) {
+                    Some(item) if insert_text(item) != self.filter.as_str() => (),
+                    _ => return EventResult::Ignored(None),
+                }
+                if menu.selection().is_none() {
+                    menu.move_down();
+                }
+            }
+            return self.popup.handle_event(&Event::Key(crate::key!(Enter)), cx);
+        }
         // With VS Code keys, enter after a fully typed word is a newline, not a no-op accept.
         if self.vscode_keys && matches!(event, Event::Key(key) if *key == crate::key!(Enter)) {
             let menu = self.popup.contents();

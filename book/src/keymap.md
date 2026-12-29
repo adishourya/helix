@@ -397,6 +397,7 @@ Displays documentation for the selected completion item. Remapping currently not
 | `Shift-Tab`, `Ctrl-p`, `Up` | Previous entry                   |
 | `Tab`, `Ctrl-n`, `Down`     | Next entry                       |
 | `Enter`                     | Close menu and accept completion |
+| `Right`                     | Accept the highlighted entry, or the best match if none is; after a fully typed word, move right |
 | `Ctrl-c`                    | Close menu and reject completion |
 
 Any other keypresses result in the completion being accepted.
